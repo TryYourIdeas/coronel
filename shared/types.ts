@@ -1,0 +1,80 @@
+export type Status = 'backlog' | 'todo' | 'in_progress' | 'finished' | 'done' | 'cancelled'
+
+export type DocumentType = 'specification' | 'design' | 'plan' | 'other'
+
+export interface Product {
+  id: string
+  name: string
+  description?: string
+  createdAt: string
+}
+
+export interface DocumentRecord {
+  id: string
+  productId: string
+  name: string
+  type: DocumentType
+  url?: string
+  notes?: string
+}
+
+export interface Application {
+  id: string
+  productId: string
+  name: string
+  description?: string
+}
+
+export interface AppModule {
+  id: string
+  applicationId: string
+  name: string
+  description?: string
+}
+
+export interface ComponentRecord {
+  id: string
+  moduleId: string
+  name: string
+  description?: string
+}
+
+export interface Epic {
+  id: string
+  productId: string
+  title: string
+  description?: string
+  status: Status
+}
+
+export interface Story {
+  id: string
+  epicId: string
+  title: string
+  description?: string
+  status: Status
+  applicationId?: string | null
+  moduleId?: string | null
+  componentId?: string | null
+  documentIds: string[]
+}
+
+export interface Task {
+  id: string
+  storyId: string
+  title: string
+  description?: string
+  status: Status
+}
+
+export interface BoardStory extends Story {
+  epicTitle: string
+  taskTotal: number
+  taskDone: number
+}
+
+export interface ProductBoard {
+  product: Product
+  epics: Epic[]
+  stories: BoardStory[]
+}

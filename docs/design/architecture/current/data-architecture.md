@@ -1,0 +1,141 @@
+# Data Architecture — Coronel Planner (Current)
+
+TOGAF architecture domain: **Data**. Companion documents in this directory:
+`business-architecture.md`, `application-architecture.md`,
+`technology-architecture.md`.
+
+## 1. Purpose and Scope
+
+This document describes the current data architecture of Coronel Planner: the
+logical data model, physical storage, data ownership and lifecycle, integrity
+rules, and known gaps. It covers the planning data only — configuration and
+source code are addressed in `technology-architecture.md`.
+
+## 2. Data Architecture Principles
+
+| Principle | Realization |
+| --- | --- |
+| Single source of truth | One JSON document (`data/db.json`) holds all planning data. |
+| Single writer | Only the Nitro server (`server/utils/store.ts`) reads and writes the file. The UI, AI chat, and MCP server all go through the REST API. |
+| Schema on write | Each collection has a declared field allow-list (`FIELDS`) and required fields (`REQUIRED`); unknown fields are dropped, missing required fields rejected. |
+| Referential integrity by cascade | Deleting a parent recursively deletes its children (`CHILDREN` map). Parent existence on create is *not* enforced server-side (see gaps). |
+| Fail loudly, never silently empty | A corrupt/unparseable data file crashes the load instead of falling back to an empty DB, which would let the next save overwrite real data. |
+
+## 3. Logical Data Model
+
+### 3.1 Entity catalog
+
+Eight collections, grouped into three domains:
+
+**Structural decomposition** (how a product's codebase is organized):
+
+| Entity | Key attributes | Relationships |
+| --- | --- | --- |
+| Product | name, description, createdAt | root; parent of Document, Application, Epic |
+| Application | productId, name, description | child of Product; parent of Module |
+| Module | applicationId, name, description | child of Application; parent of Component |
+| Component | moduleId, name, description | child of Module |
+
+**Work decomposition** (what is being built and its progress):
+
+| Entity | Key attributes | Relationships |
+| --- | --- | --- |
+| Epic | productId, title, description, status | child of Product; parent of Story |
+| Story | epicId, title, description, status, applicationId?, moduleId?, componentId?, documentIds[] | child of Epic; parent of Task; optional refs to structure and Documents |
+| Task | storyId, title, description, status | child of Story |
+
+**Artifacts**:
+
+| Entity | Key attributes | Relationships |
+| --- | --- | --- |
+| Document | productId, name, type (`specification` \| `design` \| `plan` \| `other`), url?, notes? | child of Product; referenced by Story.documentIds |
+
+### 3.2 Entity relationships
+
+```
+Product ─┬─ Application ─── Module ─── Component
+         ├─ Epic ─── Story ─── Task
+         └─ Document ←····· (Story.documentIds, N:N)
+
+Story ·····→ Application / Module / Component   (optional, nullable refs)
+```
+
+Solid arrows: ownership (cascade-delete). Dotted arrows: references (no
+cascade; nullable and unvalidated server-side).
+
+### 3.3 Common record conventions
+
+- `id`: UUID v4, generated server-side on create.
+- `createdAt`: ISO-8601 timestamp, set on create.
+- `updatedAt`: ISO-8601 timestamp, set on every update (not present until first update).
+- `status`: constrained to the lifecycle enum
+  `backlog | todo | in_progress | finished | done | cancelled`;
+  defaults to `backlog` on create for Epic, Story, Task. Products,
+  Applications, Modules, Components, and Documents carry no status.
+- Derived view model (not stored): **Board** — per-product join of epics and
+  stories, where each story is enriched with `epicTitle`, `taskTotal`, and
+  `taskDone` (tasks with status `done` or `cancelled` count as done).
+
+## 4. Physical Data Model and Storage
+
+| Aspect | Current state |
+| --- | --- |
+| Store | Single JSON file, default `data/db.json` (override with `DATA_FILE` env var) |
+| Format | One object with a key per collection, each an array of records; pretty-printed (2-space) JSON |
+| Access pattern | Whole file read into memory on first use (lazy singleton), full-file rewrite on every mutation (`save()`) |
+| Path resolution | Resolved per call, not at module load, so a renamed working directory cannot silently fork a second database |
+| Concurrency | None: single in-process cache, no locking, no transactions; correctness relies on the single-writer principle and one running server instance |
+| Durability | Synchronous `writeFileSync` on each mutation; no journaling, versioning, or backup mechanism |
+
+## 5. Data Lifecycle
+
+| Stage | Mechanism |
+| --- | --- |
+| Create | `POST /api/{collection}` — required-field validation, field allow-list, UUID + `createdAt` assignment, status default. |
+| Read | `GET /api/{collection}` (with equality filters via query params), `GET /api/{collection}/{id}`, `GET /api/boards/{id}` (derived join). |
+| Update | `PUT /api/{collection}/{id}` — partial update restricted to allow-listed fields; status enum validated; `updatedAt` stamped. |
+| Delete | `DELETE /api/{collection}/{id}` — recursive cascade to children per the `CHILDREN` map. Reference fields pointing at deleted records (e.g. `Story.applicationId`, `documentIds`) are **not** cleaned up. |
+
+## 6. Data Distribution Across Consumers
+
+| Consumer | Path to the data | Operations |
+| --- | --- | --- |
+| Web UI (Nuxt pages/components) | REST API | Full CRUD on all collections, board reads |
+| AI chat (`/api/ai/chat`) | In-process store calls (`getItem`, `createItem`, `updateItem`) | Reads/writes limited to epics, stories, tasks |
+| MCP server (`mcp/server.ts`) | REST API over HTTP (proxy; never touches the file) | List/get projects; list/get/create/status-set epics, stories, tasks; parent existence checked client-side before create |
+
+Note: the AI chat is the one component that bypasses HTTP and calls the store
+directly — acceptable because it runs inside the same Nitro process as the
+single writer.
+
+## 7. Data Quality and Integrity Rules
+
+Enforced today:
+
+- Required fields per collection (`name`/`title` plus the parent id).
+- Status values restricted to the lifecycle enum.
+- `documentIds` must be an array.
+- Cascade deletion prevents orphaned ownership chains.
+- Corrupt data file fails the request loudly instead of resetting the DB.
+
+Not enforced (known weaknesses):
+
+- **Parent existence on create**: the REST API accepts dangling `productId`,
+  `epicId`, `storyId`, etc. Only the MCP layer validates parents, so UI/AI
+  paths can create unreachable records.
+- **Reference cleanup on delete**: deleting an Application/Module/Component or
+  Document leaves stale ids in `Story.applicationId/moduleId/componentId/documentIds`.
+- **Schema migration**: no version field on the DB; shape changes rely on
+  `load()` backfilling missing collections only.
+- **Concurrent edits**: two server instances, or an external editor touching
+  `db.json` while the server runs, cause lost updates (last save wins).
+
+## 8. Gaps and Evolution Candidates
+
+| Gap | Candidate direction |
+| --- | --- |
+| No parent validation server-side | Validate parent ids in `createItem` (closes the largest integrity hole; would let MCP drop its client-side check) |
+| No backup/versioning of `db.json` | Write-through backups or snapshot-on-save; data is fragile and hand-edited concurrently |
+| Stale references after delete | Null out or prune reference fields during cascade |
+| Full-file rewrite per mutation | Acceptable at current scale; revisit (e.g. SQLite) if data grows or multi-writer access is ever needed |
+| No DB schema version | Add a `meta.version` field to enable migrations |

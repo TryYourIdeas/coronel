@@ -1,0 +1,23 @@
+FROM node:26-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY nuxt.config.ts tsconfig.json ./
+COPY app ./app
+COPY server ./server
+COPY shared ./shared
+COPY mcp ./mcp
+COPY public ./public
+RUN npm run build
+
+FROM node:26-slim AS runtime
+WORKDIR /app
+ENV NODE_ENV=production \
+    NITRO_HOST=0.0.0.0 \
+    PORT=3100 \
+    DATA_FILE=/data/db.json
+COPY --from=build /app/.output ./.output
+RUN mkdir -p /data && chown node:node /data
+USER node
+EXPOSE 3100
+CMD ["node", ".output/server/index.mjs"]

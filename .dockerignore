@@ -1,0 +1,14 @@
+node_modules
+.nuxt
+.output
+.git
+data
+.env
+.env.example
+.qwen
+docs
+README.md
+AGENTS.md
+Dockerfile
+docker-compose.yml
+.dockerignore

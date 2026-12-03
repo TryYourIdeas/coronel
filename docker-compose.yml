@@ -1,0 +1,66 @@
+services:
+  planner:
+    build:
+      context: .
+      target: runtime
+    image: coronel-planner
+    ports:
+      - "3100:3100"
+    env_file: .env
+    environment:
+      DATA_FILE: /data/db.json
+      MQTT_URL: mqtt://mosquitto:1883
+    volumes:
+      - ./data:/data
+    depends_on:
+      - mosquitto
+    restart: unless-stopped
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports:
+      # Host port 1883 is taken by the host's systemd mosquitto (loopback);
+      # containers talk to this broker over the compose network regardless.
+      - "127.0.0.1:1884:1883"
+    volumes:
+      - ./docker/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto-data:/mosquitto/data
+    restart: unless-stopped
+
+  planner-agent:
+    build:
+      context: .
+      dockerfile: agent/Dockerfile
+    image: coronel-planner-agent
+    env_file: .env
+    environment:
+      MQTT_URL: mqtt://mosquitto:1883
+      PLANNER_BASE_URL: http://planner:3100
+    depends_on:
+      - planner
+      - mosquitto
+    restart: unless-stopped
+
+  # Never run planner and planner-dev at the same time: they share host port
+  # 3100 and the single-writer data file.
+  planner-dev:
+    profiles: ["dev"]
+    build:
+      context: .
+      target: build
+    image: coronel-planner-dev
+    command: npm run dev
+    user: "1000:1000"
+    ports:
+      - "3100:3100"
+    env_file: .env
+    environment:
+      DATA_FILE: /data/db.json
+      MQTT_URL: mqtt://mosquitto:1883
+    volumes:
+      - .:/app
+      - /app/node_modules
+      - ./data:/data
+
+volumes:
+  mosquitto-data:

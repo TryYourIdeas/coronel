@@ -1,0 +1,167 @@
+import { randomUUID } from 'node:crypto'
+import { dirname, join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+// Explicit (not Nitro auto-import) so the store stays importable from unit tests.
+import { publishEvent } from './events'
+
+export const COLLECTIONS = [
+  'products',
+  'documents',
+  'applications',
+  'modules',
+  'components',
+  'epics',
+  'stories',
+  'tasks',
+] as const
+
+export type Collection = (typeof COLLECTIONS)[number]
+
+type Item = Record<string, any>
+type DB = Record<Collection, Item[]>
+
+export const FIELDS: Record<Collection, string[]> = {
+  products: ['name', 'description'],
+  documents: ['productId', 'name', 'type', 'url', 'notes'],
+  applications: ['productId', 'name', 'description'],
+  modules: ['applicationId', 'name', 'description'],
+  components: ['moduleId', 'name', 'description'],
+  epics: ['productId', 'title', 'description', 'status'],
+  stories: ['epicId', 'title', 'description', 'status', 'applicationId', 'moduleId', 'componentId', 'documentIds'],
+  tasks: ['storyId', 'title', 'description', 'status'],
+}
+
+export const REQUIRED: Record<Collection, string[]> = {
+  products: ['name'],
+  documents: ['productId', 'name'],
+  applications: ['productId', 'name'],
+  modules: ['applicationId', 'name'],
+  components: ['moduleId', 'name'],
+  epics: ['productId', 'title'],
+  stories: ['epicId', 'title'],
+  tasks: ['storyId', 'title'],
+}
+
+export const STATUSES = ['backlog', 'todo', 'in_progress', 'finished', 'done', 'cancelled']
+
+const CHILDREN: Partial<Record<Collection, { collection: Collection, key: string }[]>> = {
+  products: [
+    { collection: 'documents', key: 'productId' },
+    { collection: 'applications', key: 'productId' },
+    { collection: 'epics', key: 'productId' },
+  ],
+  applications: [{ collection: 'modules', key: 'applicationId' }],
+  modules: [{ collection: 'components', key: 'moduleId' }],
+  epics: [{ collection: 'stories', key: 'epicId' }],
+  stories: [{ collection: 'tasks', key: 'storyId' }],
+}
+
+// Resolved per call, not at module load: a working directory renamed while the
+// server runs would otherwise leave us writing to the old path forever, and
+// save() would silently recreate it as a second, divergent database.
+function dataFilePath(): string {
+  return process.env.DATA_FILE || join(process.cwd(), 'data', 'db.json')
+}
+
+let db: DB | null = null
+
+function load(): DB {
+  if (!db) {
+    const file = dataFilePath()
+    if (!existsSync(file)) {
+      db = Object.fromEntries(COLLECTIONS.map(c => [c, []])) as DB
+      return db
+    }
+    // Deliberately not caught: falling back to an empty DB here would let the
+    // next save() overwrite the real data with nothing.
+    db = JSON.parse(readFileSync(file, 'utf8')) as DB
+    for (const collection of COLLECTIONS) {
+      db[collection] ??= []
+    }
+  }
+  return db
+}
+
+function save() {
+  const file = dataFilePath()
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, JSON.stringify(load(), null, 2))
+}
+
+export function isCollection(name: string): name is Collection {
+  return (COLLECTIONS as readonly string[]).includes(name)
+}
+
+export function listItems(collection: Collection, filter: Record<string, string> = {}): Item[] {
+  return load()[collection].filter(item =>
+    Object.entries(filter).every(([key, value]) => String(item[key] ?? '') === value),
+  )
+}
+
+export function getItem(collection: Collection, id: string): Item | undefined {
+  return load()[collection].find(item => item.id === id)
+}
+
+export function createItem(collection: Collection, data: Item): Item {
+  for (const field of REQUIRED[collection]) {
+    const value = data[field]
+    if (typeof value !== 'string' || !value.trim()) {
+      throw createError({ statusCode: 400, statusMessage: `Field "${field}" is required` })
+    }
+  }
+  const item: Item = { ...pick(collection, data), id: randomUUID(), createdAt: new Date().toISOString() }
+  if (FIELDS[collection].includes('status') && !item.status) {
+    item.status = 'backlog'
+  }
+  if (collection === 'stories' && !Array.isArray(item.documentIds)) {
+    item.documentIds = []
+  }
+  load()[collection].push(item)
+  save()
+  publishEvent(collection, 'created', item)
+  return item
+}
+
+export function updateItem(collection: Collection, id: string, data: Item): Item | undefined {
+  const item = getItem(collection, id)
+  if (!item) return undefined
+  const picked = pick(collection, data)
+  const changes: Record<string, { from: any, to: any }> = {}
+  for (const [key, value] of Object.entries(picked)) {
+    if (item[key] !== value) changes[key] = { from: item[key] ?? null, to: value }
+  }
+  Object.assign(item, picked, { updatedAt: new Date().toISOString() })
+  save()
+  publishEvent(collection, 'updated', item, changes)
+  return item
+}
+
+export function deleteItem(collection: Collection, id: string): boolean {
+  const data = load()
+  const index = data[collection].findIndex(item => item.id === id)
+  if (index === -1) return false
+  data[collection].splice(index, 1)
+  for (const child of CHILDREN[collection] ?? []) {
+    for (const orphan of data[child.collection].filter(item => item[child.key] === id)) {
+      deleteItem(child.collection, orphan.id)
+    }
+  }
+  save()
+  return true
+}
+
+function pick(collection: Collection, data: Item): Item {
+  const out: Item = {}
+  for (const field of FIELDS[collection]) {
+    if (data[field] !== undefined) {
+      out[field] = data[field]
+    }
+  }
+  if (out.status !== undefined && out.status !== null && !STATUSES.includes(out.status)) {
+    throw createError({ statusCode: 400, statusMessage: `Invalid status: ${out.status}` })
+  }
+  if (out.documentIds !== undefined && !Array.isArray(out.documentIds)) {
+    throw createError({ statusCode: 400, statusMessage: 'documentIds must be an array' })
+  }
+  return out
+}
