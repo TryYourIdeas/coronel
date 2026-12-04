@@ -15,9 +15,11 @@ Docker compose file passes them into the container automatically via
 | `PLANNER_BASE_URL` | MCP server, agent | `http://localhost:3000` | Base URL of the planner app. **Must be set to `http://localhost:3100`** in this environment (the app's port is pinned to 3100). Set by compose for the agent (`http://planner:3100`). |
 | `PORT` / `NITRO_HOST` | Nitro server | `3100` / `0.0.0.0` in the image | Listen port/interface inside the container; change only together with the compose port mapping. |
 | `MQTT_URL` | Nitro server (publisher), agent (subscriber) | `mqtt://localhost:1883` | Mosquitto broker URL. Compose sets `mqtt://mosquitto:1883` for both. |
+| `DATABASE_URL` | Nitro server | `postgres://planner:planner@localhost:5432/planner` | PostgreSQL connection for agent traces. Compose sets `postgres://planner:planner-local@postgres:5432/planner`. If unreachable, trace persistence is skipped with a log line — nothing else breaks. |
 | `MAX_TOOL_STEPS` | agent | `12` | Cap on Anthropic tool-loop iterations per event run. |
 | `MCP_SERVER_PATH` | agent | `<repo>/mcp/server.ts` | Path of the MCP server the agent spawns as a stdio child. |
 | `SKILLS_DIR` | agent | `<repo>/agent/skills` | Directory scanned for `<name>/SKILL.md` skill folders. |
+| `AGENTS_DIR` | agent | `<repo>/agent/agents` | Directory scanned for `<name>.afm.md` subagent definitions (Agent-Flavored Markdown). |
 
 ## Docker setup
 
@@ -99,3 +101,38 @@ task is created or updated (topic `planner/events/{collection}/{action}`).
 
 No code changes are needed; the agent sees the skill name/description in its
 system prompt and loads the body with its `load_skill` tool.
+
+### Adding a subagent
+
+Subagents are asynchronous workers the main agent delegates to with
+`spawn_task`; each runs in an isolated context and returns only its final
+result. Definitions follow the
+[Agent-Flavored Markdown spec](https://wso2.github.io/agent-flavored-markdown/specification/)
+and live in `agent/agents/<name>.afm.md`:
+
+```markdown
+---
+spec_version: "0.4.0"
+name: story-decomposer
+description: One line telling the main agent when to delegate here
+version: "1.0.0"
+max_iterations: 8        # optional: overrides MAX_TOOL_STEPS for this subagent
+model:
+  name: "some-model"     # optional: must be served by your Anthropic-compatible endpoint
+---
+
+# Role
+
+What this subagent is, one paragraph.
+
+# Instructions
+
+- How it should behave, its limits, and what to return.
+```
+
+Only the frontmatter (name, description, version, limits) is kept in memory;
+the body is loaded from disk when the subagent is spawned. The main agent
+sees the name/description list in its system prompt and targets one with
+`spawn_task`'s `subagent` parameter (omitting it uses `general-purpose`).
+Definitions are copied into the agent image, so after adding one run
+`docker compose up -d --build planner-agent`.

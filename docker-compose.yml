@@ -10,10 +10,25 @@ services:
     environment:
       DATA_FILE: /data/db.json
       MQTT_URL: mqtt://mosquitto:1883
+      DATABASE_URL: postgres://planner:planner-local@postgres:5432/planner
     volumes:
       - ./data:/data
+      # Runtime-editable AFM subagent definitions (written by /api/agents,
+      # rescanned per event by the planner-agent).
+      - ./agent/agents:/app/agent/agents
     depends_on:
       - mosquitto
+      - postgres
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: planner
+      POSTGRES_USER: planner
+      POSTGRES_PASSWORD: planner-local
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
     restart: unless-stopped
 
   mosquitto:
@@ -36,6 +51,8 @@ services:
     environment:
       MQTT_URL: mqtt://mosquitto:1883
       PLANNER_BASE_URL: http://planner:3100
+    volumes:
+      - ./agent/agents:/app/agent/agents:ro
     depends_on:
       - planner
       - mosquitto
@@ -57,6 +74,7 @@ services:
     environment:
       DATA_FILE: /data/db.json
       MQTT_URL: mqtt://mosquitto:1883
+      DATABASE_URL: postgres://planner:planner-local@postgres:5432/planner
     volumes:
       - .:/app
       - /app/node_modules
@@ -64,3 +82,4 @@ services:
 
 volumes:
   mosquitto-data:
+  postgres-data:

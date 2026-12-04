@@ -31,6 +31,7 @@ responsibilities and interfaces are covered in
 | UI framework | Vue 3 (`vue ^3.5.46`), vue-router `5.5.1` | File-based routing under `app/pages/` |
 | API server | Nitro (bundled with Nuxt) | Handlers in `server/api/`, utilities in `server/utils/` |
 | Persistence | Local filesystem, `data/db.json` | Via `node:fs` (`readFileSync`/`writeFileSync`); no database engine; bind-mounted into the container at `/data` |
+| Trace database | `postgres:16-alpine` container; `pg 8.23.1` (exact pin) client | Agent run traces (`traces`/`messages` tables); accessed only by the Nitro server via `DATABASE_URL`; best-effort — outages never break runs |
 | Containerization | Docker Engine 29.10.1, `node:26-slim` base | Multi-stage `Dockerfile` (`build` and `runtime` targets); `docker-compose.yml` with a production service and a `dev`-profile hot-reload service |
 | AI provider SDK | `@anthropic-ai/sdk ^1.14.0` | Server-side only (`server/utils/ai.ts`) |
 | Agent protocol SDK | `@modelcontextprotocol/sdk ^1.32.2` | MCP server over stdio transport; the event agent uses the same SDK as an MCP **client** |
@@ -48,7 +49,8 @@ server on the host:
 | Nuxt app (frontend + Nitro API), container `coronel-planner-planner-1` | `docker compose up -d` (production image: compiled `.output` server, uid 1000) — or `docker compose --profile dev up planner-dev` / host `npm run dev` for development | HTTP port **3100**, published from the container (port pinned in `nuxt.config.ts` and in the image env) | `restart: unless-stopped`; must be running for any data access |
 | MCP server | The MCP client (stdio), or `npm run mcp` for manual runs — on the **host**, not containerized | stdio (no port) | Spawned per client session; proxies HTTP to `PLANNER_BASE_URL` (port 3100) |
 | Mosquitto broker, container `mosquitto` | `docker compose up -d` | 1883 internal; published on host `127.0.0.1:1884` (host's own systemd mosquitto occupies 1883) | `restart: unless-stopped`; persistence in the `mosquitto-data` volume |
-| Event agent, container `planner-agent` | `docker compose up -d` (`agent/Dockerfile`) | none (MQTT + stdio child only) | `restart: unless-stopped`; `node agent/index.ts` on Node 26 native TS |
+| Event agent, container `planner-agent` | `docker compose up -d` (`agent/Dockerfile`) | none (MQTT + stdio child only) | `restart: unless-stopped`; `node agent/index.ts` on Node 26 native TS; `./agent/agents` bind-mounted read-only and rescanned per event, so runtime agent edits apply without restart |
+| PostgreSQL, container `postgres` | `docker compose up -d` | 5432 internal only (not published) | `restart: unless-stopped`; data in the `postgres-data` volume; credentials via compose environment |
 
 ```
 MCP client ──stdio──► mcp/server.ts (host) ──HTTP :3100──► planner container ──► /data ≡ ./data/db.json (bind mount)
@@ -77,6 +79,7 @@ data file: only one instance may run at a time (single-writer principle).
 | `ANTHROPIC_MODEL` | Nuxt server | `claude-sonnet-4-20250514` | Model used by the AI chat tool loop |
 | `PLANNER_BASE_URL` | MCP server, event agent | `http://localhost:3000` | Base URL of the Nuxt app; **must** be set to `http://localhost:3100` in this environment since the default does not match the pinned dev port. Compose sets `http://planner:3100` for the agent |
 | `MQTT_URL` | Nuxt server (publisher), event agent (subscriber) | `mqtt://localhost:1883` | Mosquitto broker URL; compose sets `mqtt://mosquitto:1883` |
+| `DATABASE_URL` | Nuxt server (traces) | `postgres://planner:planner@localhost:5432/planner` | PostgreSQL connection for the trace store; compose sets `postgres://planner:planner-local@postgres:5432/planner` |
 | `MAX_TOOL_STEPS` | Event agent | `12` | Anthropic tool-loop iteration cap per event run |
 
 Client-side MCP registration (per `README.md`):

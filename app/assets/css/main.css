@@ -708,3 +708,257 @@ button.danger:hover {
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* Agent traces */
+.trace-row {
+  color: var(--text);
+}
+
+.trace-row:hover {
+  text-decoration: none;
+}
+
+.trace-row-meta {
+  gap: 0.5rem;
+}
+
+.trace-status--running { background: #fff0b3; color: #7f5f01; }
+.trace-status--finished { background: #e3fcef; color: #006644; }
+.trace-status--error { background: #ffebe6; color: #bf2600; }
+
+.trace-error {
+  border-left: 4px solid var(--danger);
+  color: var(--danger);
+}
+
+.trace-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.trace-messages {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.trace-msg {
+  border-left: 4px solid var(--border);
+}
+
+.trace-msg.msg-initial { border-left-color: #0747a6; }
+.trace-msg.msg-agent { border-left-color: var(--primary); }
+.trace-msg.msg-tool-call { border-left-color: #ff991f; }
+.trace-msg.msg-tool-result { border-left-color: #36b37e; }
+.trace-msg.msg-end_turn { border-left-color: #403294; }
+.trace-msg.msg-error { border-left-color: var(--danger); }
+
+.trace-msg-head {
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+}
+
+.trace-content {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg);
+  border-radius: var(--radius);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 20rem;
+  overflow: auto;
+}
+
+.trace-payload summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-top: 0.35rem;
+}
+
+.trace-payload .trace-content {
+  margin-top: 0.35rem;
+}
+
+/* Trace token usage + reasoning */
+.trace-tokens {
+  background: #eae6ff;
+  color: #403294;
+  font-variant-numeric: tabular-nums;
+}
+
+.trace-usage {
+  margin-top: -0.5rem;
+}
+
+.trace-msg.msg-reasoning { border-left-color: #6554c0; }
+
+.trace-content.trace-reasoning {
+  font-style: italic;
+  color: #403294;
+  background: #f5f3ff;
+}
+
+/* Agents area */
+.agents-search {
+  width: 100%;
+  margin-bottom: 1rem;
+}
+
+.agents-grid {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 0.75rem;
+}
+
+.agent-card-head {
+  align-items: flex-start;
+}
+
+.agent-avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.agent-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.agent-card-meta {
+  gap: 0.5rem;
+}
+
+.agent-description {
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+  color: var(--text);
+  overflow-wrap: break-word;
+}
+
+.agents-error button {
+  align-self: flex-start;
+}
+
+.agent-skeleton-card {
+  color: var(--muted);
+  min-height: 6rem;
+}
+
+/* Agents editor + list actions */
+.button-link {
+  display: inline-block;
+  padding: 0.45rem 0.9rem;
+  border-radius: var(--radius);
+  background: var(--primary);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.9rem;
+  border: 1px solid transparent;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.button-link:hover {
+  background: var(--primary-dark);
+  text-decoration: none;
+  color: #fff;
+}
+
+.button-link.small,
+button.small {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.8rem;
+}
+
+button.secondary {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.agent-card-actions {
+  margin-top: 0.6rem;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.agent-form-grid {
+  grid-template-columns: 1fr 1fr;
+}
+
+.agent-form-grid .span-2 {
+  grid-column: span 2;
+}
+
+.agent-form-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.agent-form-grid textarea {
+  font-family: inherit;
+  resize: vertical;
+}
+
+.field-error input,
+.field-error textarea {
+  border-color: var(--danger);
+}
+
+.field-message {
+  color: var(--danger);
+  font-size: 0.78rem;
+  font-weight: 400;
+}
+
+.agent-form-error {
+  background: #ffebe6;
+  color: #bf2600;
+  border-radius: var(--radius);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+.agent-form-tabs {
+  margin-bottom: 0.75rem;
+}
+
+.agent-form-tabs button.tab-active {
+  background: var(--primary);
+  color: #fff;
+}
+
+.agent-raw-editor {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  white-space: pre;
+  overflow: auto;
+}
+
+.agent-form-actions {
+  margin-top: 1rem;
+}

@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { runLoop, type LoopTool } from './loop.ts'
+import { loadSubagentBody, type SubagentDef } from './subagents.ts'
+import type { TraceSink } from './trace.ts'
 
 export interface SubTask {
   id: string
@@ -17,16 +19,30 @@ export interface SubagentContext {
   tools: LoopTool[]
   system: string
   execute: (name: string, input: Record<string, any>) => Promise<string>
+  subagents?: SubagentDef[]
+  createSink?: () => TraceSink
 }
+
+export interface SpawnOverrides {
+  system?: string
+  maxSteps?: number
+  model?: string
+  name?: string
+}
+
+// Appended to every AFM-defined subagent body so the delegation contract
+// holds regardless of what the definition file says.
+const RETURN_CONTRACT = 'Your final text reply is the ONLY thing returned to the delegating agent: a concise summary of what you changed or found (ids and titles), under 150 words.'
 
 export const taskToolDefs: LoopTool[] = [
   {
     name: 'spawn_task',
-    description: 'Run an asynchronous subagent with its own isolated context to execute a self-contained piece of work (e.g. decomposing a large epic). Returns a task_id immediately; collect the outcome later with get_task_result. The subagent returns only its final result text.',
+    description: 'Run an asynchronous subagent with its own isolated context to execute a self-contained piece of work (e.g. decomposing a large epic). Optionally target one of the available subagents by name (see system prompt); omit to use the general-purpose worker. Returns a task_id immediately; collect the outcome later with get_task_result. The subagent returns only its final result text.',
     input_schema: {
       type: 'object',
       properties: {
         prompt: { type: 'string', description: 'Complete, self-contained instructions for the subagent. It sees nothing else — include all ids and context it needs.' },
+        subagent: { type: 'string', description: 'Optional name of an available subagent definition to run the task with.' },
       },
       required: ['prompt'],
     },
@@ -49,13 +65,24 @@ export const taskToolDefs: LoopTool[] = [
   },
 ]
 
-export function startSubagent(prompt: string, ctx: SubagentContext): string {
+export function startSubagent(prompt: string, ctx: SubagentContext, overrides: SpawnOverrides = {}): string {
   const id = randomUUID()
-  const label = `subagent:${id.slice(0, 8)}`
+  const name = overrides.name ?? 'generic'
+  const label = `subagent:${name}:${id.slice(0, 8)}`
   tasks.set(id, { id, prompt, status: 'pending', startedAt: new Date().toISOString() })
   console.log(`[${label}] spawned: ${prompt.slice(0, 200)}`)
 
-  runLoop({ label, system: ctx.system, user: prompt, tools: ctx.tools, execute: ctx.execute })
+  runLoop({
+    label,
+    system: overrides.system ?? ctx.system,
+    user: prompt,
+    tools: ctx.tools,
+    execute: ctx.execute,
+    maxSteps: overrides.maxSteps,
+    model: overrides.model,
+    tracer: ctx.createSink?.(),
+    traceAgent: `subagent:${name}`,
+  })
     .then((r) => {
       const task = tasks.get(id)!
       task.status = 'done'
@@ -79,7 +106,27 @@ export function executeTaskTool(name: string, input: Record<string, any>, ctx: S
     case 'spawn_task': {
       const prompt = input.prompt
       if (typeof prompt !== 'string' || !prompt.trim()) return JSON.stringify({ error: 'prompt is required' })
-      return JSON.stringify({ task_id: startSubagent(prompt, ctx), note: 'Subagent started; poll get_task_result.' })
+      const defs = ctx.subagents ?? []
+      const requested = typeof input.subagent === 'string' && input.subagent.trim() ? input.subagent.trim() : undefined
+      let chosen: SubagentDef | undefined
+      if (requested) {
+        chosen = defs.find(d => d.name === requested)
+        if (!chosen) {
+          return JSON.stringify({ error: `Unknown subagent "${requested}". Available: ${defs.map(d => d.name).join(', ') || 'none'}` })
+        }
+      }
+      else {
+        chosen = defs.find(d => d.name === 'general-purpose')
+      }
+      const overrides: SpawnOverrides = chosen
+        ? {
+            system: `${loadSubagentBody(chosen)}\n\n${RETURN_CONTRACT}`,
+            maxSteps: chosen.maxIterations,
+            model: chosen.model,
+            name: chosen.name,
+          }
+        : {}
+      return JSON.stringify({ task_id: startSubagent(prompt, ctx, overrides), note: 'Subagent started; poll get_task_result.' })
     }
     case 'get_task_result': {
       const task = tasks.get(String(input.task_id))

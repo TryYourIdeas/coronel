@@ -2,19 +2,24 @@ import { connect as mqttConnect } from 'mqtt'
 import { config } from './config.ts'
 import { callMcpTool, listMcpTools } from './mcp.ts'
 import { executeLoadSkill, loadSkillTool, loadSkills, skillIndexPrompt, type Skill } from './skills.ts'
+import { loadSubagentDefs, subagentIndexPrompt, type SubagentDef } from './subagents.ts'
 import { runLoop, type LoopTool } from './loop.ts'
 import { executeTaskTool, taskToolDefs, type SubagentContext } from './tasks.ts'
+import { createHttpTraceSink } from './trace.ts'
 
 function log(...args: unknown[]) {
   console.log(new Date().toISOString(), ...args)
 }
 
-function baseSystemPrompt(skills: Skill[]): string {
+function baseSystemPrompt(skills: Skill[], subagentDefs: SubagentDef[]): string {
   return [
     'You are an autonomous planning agent for "Coronel Planner", a product planning app where Products contain Epics, Epics contain User Stories, and Stories contain Tasks. Valid statuses: backlog, todo, in_progress, finished, done, cancelled.',
     '',
     'Installed skills (load with load_skill before acting; start with "planner-conventions" unless the event obviously needs none):',
     skillIndexPrompt(skills),
+    '',
+    'Available subagents for spawn_task (each runs asynchronously in its own isolated context and returns only its final result; pass the name via the subagent parameter, omit for general-purpose):',
+    subagentIndexPrompt(subagentDefs),
     '',
     'You act on the live planner data through the mcp__ tools.',
   ].join('\n')
@@ -41,6 +46,8 @@ const SUBAGENT_RULES = [
 async function main() {
   const skills = loadSkills(config.skillsDir)
   log(`skills loaded: ${skills.map(s => s.name).join(', ') || 'none'}`)
+  const subagentDefs = loadSubagentDefs(config.agentsDir)
+  log(`subagents loaded: ${subagentDefs.map(d => `${d.name}@${d.version}`).join(', ') || 'none'}`)
 
   const mcpTools = await listMcpTools()
   log(`mcp tools discovered: ${mcpTools.length}`)
@@ -53,7 +60,9 @@ async function main() {
 
   const subagentCtx: SubagentContext = {
     tools: [...mcpToolDefs, loadSkillTool],
-    system: `${baseSystemPrompt(skills)}\n\n${SUBAGENT_RULES}`,
+    system: `${baseSystemPrompt(skills, subagentDefs)}\n\n${SUBAGENT_RULES}`,
+    subagents: subagentDefs,
+    createSink: () => createHttpTraceSink(config.plannerBaseUrl),
     execute: async (name, input) => {
       if (name.startsWith('mcp__')) return callMcpTool(name.slice('mcp__'.length), input)
       if (name === 'load_skill') return executeLoadSkill(skills, input.name)
@@ -62,7 +71,6 @@ async function main() {
   }
 
   const mainTools: LoopTool[] = [...subagentCtx.tools, ...taskToolDefs]
-  const mainSystem = `${baseSystemPrompt(skills)}\n\n${MAIN_RULES}`
   const mainExecute = async (name: string, input: Record<string, any>): Promise<string> => {
     if (name.startsWith('mcp__')) return callMcpTool(name.slice('mcp__'.length), input)
     if (name === 'load_skill') return executeLoadSkill(skills, input.name)
@@ -91,6 +99,10 @@ async function main() {
       return
     }
     log(`event ${topic} id=${event.id} source=${event.source}`)
+    // Rescan definitions per event: agents created or edited at runtime
+    // through the Agents area take effect without restarting this process.
+    subagentCtx.subagents = loadSubagentDefs(config.agentsDir)
+    const mainSystem = `${baseSystemPrompt(skills, subagentCtx.subagents)}\n\n${MAIN_RULES}`
     const result = await runLoop({
       label: 'main',
       system: mainSystem,
@@ -103,6 +115,8 @@ async function main() {
       ].join('\n'),
       tools: mainTools,
       execute: mainExecute,
+      tracer: createHttpTraceSink(config.plannerBaseUrl),
+      traceAgent: 'event-agent',
     })
     log(`run finished (${result.steps} steps, ${result.toolCalls.length} tool calls: ${result.toolCalls.join(', ') || 'none'}) — ${result.reply.slice(0, 400)}`)
   }

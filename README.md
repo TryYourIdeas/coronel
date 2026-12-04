@@ -87,7 +87,16 @@ Mosquitto broker:
   skipped.
 - **Subagents**: the agent can delegate self-contained work with
   `spawn_task`; the subagent runs asynchronously in an isolated context and
-  only its final result is retrievable via `get_task_result`.
+  only its final result is retrievable via `get_task_result`. Subagents are
+  defined as [Agent-Flavored Markdown](https://wso2.github.io/agent-flavored-markdown/specification/)
+  files in `agent/agents/<name>.afm.md` (YAML frontmatter with `name`,
+  `description`, optional `version`, `max_iterations`, `model.name`; body
+  with `# Role` and `# Instructions`). Only the frontmatter is held in
+  memory — the main agent sees the name/description index in its system
+  prompt and the body is loaded from disk when the subagent is spawned.
+  `spawn_task` accepts an optional `subagent` name and defaults to
+  `general-purpose`. Add a definition and restart `planner-agent`; no code
+  changes needed.
 - **Skills**: add `agent/skills/<name>/SKILL.md` (YAML frontmatter with
   `name` and `description`) and restart `planner-agent` — no code changes.
   The built-in skills are `planner-conventions` (domain rules and when to
@@ -99,6 +108,59 @@ Mosquitto broker:
 
 Agent environment: `ANTHROPIC_*` (from `.env`), `MQTT_URL`,
 `PLANNER_BASE_URL`, optional `MAX_TOOL_STEPS` (default 12).
+
+## Agent traces
+
+Every agent run (event agent, subagents, and the UI AI chat) is persisted to
+PostgreSQL for later review:
+
+- The `postgres` compose service (`postgres:16-alpine`, data in the
+  `postgres-data` volume) stores a `traces` table (one row per run) and a
+  `messages` table (ordered: initial message, agent messages, tool calls,
+  tool responses, end-turn message). The Nitro server is the only database
+  writer/reader; agents post traces through `POST/PATCH /api/traces*`.
+- Trace persistence is best-effort: if PostgreSQL is down, agent runs and
+  planner writes continue normally and failures are logged.
+- Review traces in the UI under **Traces** (`/traces`): the list shows each
+  run's initial message, agent, status and total tokens (newest first);
+  selecting one shows the full message sequence with tool call/result
+  payloads expandable.
+- Traces record per-message token usage when the model provides it,
+  aggregated run totals (input/output/total tokens, model calls), and the
+  model's reasoning (`thinking`) blocks as distinct `reasoning` messages.
+  Older runs without this data show it as unavailable.
+
+## Agents area
+
+The **Agents** nav entry (`/agents`) lists every agent available in the
+system — the built-in actors (event agent, UI chat assistant) and the AFM
+subagent definitions from `agent/agents/` — with name, description, version
+and icon, plus live search and loading/empty/error states. Data comes from
+`GET /api/agents` (bounded by `limit`, default 100), served by the Nitro
+server, which reads the same AFM files the event agent uses.
+
+AFM subagent definitions are editable at runtime from the UI:
+
+- **Add Agent** opens a specification form (structured fields + raw
+  Agent-Flavored Markdown tab) following the
+  [AFM spec](https://wso2.github.io/agent-flavored-markdown/specification/);
+  required-field and format validation is shared between the form and the
+  server (`shared/afm-form.ts`), so invalid specs are blocked inline and
+  rejected with field-level errors.
+- **Edit** opens the same form pre-populated; saves persist (renaming the
+  file when the agent name changes) and cancel discards, with an
+  unsaved-changes warning when leaving a dirty form.
+- **Import agent** accepts an `.afm.md` file, validates it before anything
+  is written, and lists the agent on success; invalid imports are rejected
+  with a clear message and change nothing.
+- **Export** downloads the agent's definition as `<name>.afm.md`, lossless
+  enough to re-import.
+- `agent/agents/` is bind-mounted into the planner (read-write) and the
+  event agent (read-only) containers; the event agent rescans definitions
+  per event, so new and edited agents take effect **without a restart**.
+- REST surface: `POST /api/agents`, `POST /api/agents/import`,
+  `GET/PUT /api/agents/{id}` (body: `{ raw }` — the full AFM document).
+  Built-in agents are read-only.
 
 ## Production
 

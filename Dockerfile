@@ -17,6 +17,8 @@ ENV NODE_ENV=production \
     PORT=3100 \
     DATA_FILE=/data/db.json
 COPY --from=build /app/.output ./.output
+# AFM subagent definitions are served to the Agents area UI by /api/agents.
+COPY agent/agents ./agent/agents
 RUN mkdir -p /data && chown node:node /data
 USER node
 EXPOSE 3100

@@ -67,6 +67,8 @@ Server-rendered/hydrated Vue 3 UI for the product owner.
 | Pages — overview | `pages/index.vue`, `pages/tree.vue` | Product listing/entry; full hierarchy tree navigation (`TreeItem.vue` renders recursively) |
 | Pages — structure | `pages/products/[id].vue`, `pages/applications/[id].vue`, `pages/modules/[id].vue` | Inspect and edit one structural entity and its children |
 | Pages — work | `pages/epics/[id].vue`, `pages/stories/[id].vue`, `pages/boards/[id].vue` | Inspect/edit epics and stories; product board view (epics + stories with task done/total counts) |
+| Pages — traces | `pages/traces/index.vue`, `pages/traces/[id].vue` | Trace review: newest-first list with initial message/agent/status/total tokens; detail page rendering the full ordered message sequence with color-coded kinds (incl. reasoning), per-message usage badges, aggregated totals, and expandable payloads (helpers in `app/utils/traces.ts`) |
+| Pages — agents | `pages/agents/index.vue`, `pages/agents/new.vue`, `pages/agents/[id].vue`, `components/AgentForm.vue` | Agents area: card grid of built-in and AFM agents (avatar, name, version, truncated description with fallback), live case-insensitive search, loading/empty/error-with-retry states, Add/Import/Edit/Export actions; the editor form offers structured fields plus a raw AFM tab with shared client/server validation, dirty-form navigation guard, and save-error recovery that keeps input |
 | Shared components | `StatusBadge.vue`, `StatusSelect.vue` | Consistent status display and lifecycle transitions |
 | AI panel | `AiChatPanel.vue` + `composables/useAiContext.ts` | Per-page chat with the embedded assistant; the composable captures live page context (entity on screen, its children, and visible form states) and sends it with each message |
 | Constants | `utils/constants.ts` | Shared enums/labels (statuses, document types) |
@@ -80,6 +82,8 @@ the Nitro REST API.
 | --- | --- | --- |
 | Generic collection CRUD | `[collection]/index.get.ts`, `index.post.ts`, `[id].get.ts`, `[id].put.ts`, `[id].delete.ts` | One handler set serving all eight collections; collection name validated against the store's catalog; GET list supports equality filters via query params |
 | Boards | `boards/[id].get.ts` | Derived read model: product + epics + stories enriched with `epicTitle`, `taskTotal`, `taskDone` |
+| Traces | `traces/index.post.ts`, `index.get.ts`, `[id].get.ts`, `[id].patch.ts`, `[id]/messages.post.ts` | Trace ingestion (create run, append message with optional usage, finish with optional token totals) and review reads (list newest-first with initial message and total tokens, detail with ordered messages); backed by `tracedb.ts` (PostgreSQL) |
+| Agents | `agents/index.get.ts`, `index.post.ts`, `import.post.ts`, `[id].get.ts`, `[id].put.ts` + `server/utils/agents.ts` | Lists every agent in the system for the Agents area: built-in actors (event agent, UI chat) plus AFM subagent definitions scanned from `agent/agents/` (shared parser `shared/afm.ts`, form model/validator `shared/afm-form.ts`); bounded by `limit`. Create/update/import write AFM files through the same shared validation (field-level 400s, 409 on duplicates, built-ins read-only, renames move the file) |
 | AI chat | `ai/chat.post.ts` | Conversational endpoint driving an Anthropic tool-use loop (max 8 steps) over the page context; executes `update_entity`, `create_story`, `create_task`, `fill_form` and returns the reply plus applied `dataChanges`/`formUpdates` |
 
 ### 3.3 Store (`server/utils/store.ts`)
@@ -138,7 +142,9 @@ Separate long-running Node process (own container), plain TypeScript:
 | `loop.ts` | Anthropic Messages tool-loop (max `MAX_TOOL_STEPS`, default 12), logging every tool call/result |
 | `mcp.ts` | MCP **client**: spawns `mcp/server.ts` as a stdio child (`PLANNER_BASE_URL` → planner container); tools exposed to the LLM as `mcp__<name>` |
 | `skills.ts` | Scans `agent/skills/<name>/SKILL.md`, parses frontmatter; index goes into the system prompt, bodies load on demand via the `load_skill` tool |
-| `tasks.ts` | Subagents: `spawn_task` runs `loop.ts` asynchronously with a fresh isolated context (MCP + skill tools, no recursion); `get_task_result` returns only the final result text; `list_tasks` shows statuses |
+| `subagents.ts` | Loads Agent-Flavored Markdown definitions (AFM v0.4.0) from `agent/agents/<name>.afm.md`; only frontmatter (name, description, version, `max_iterations`, `model.name`) is kept in memory and indexed in the system prompt; the `# Role`/`# Instructions` body is read from disk when the subagent is spawned |
+| `tasks.ts` | Subagents: `spawn_task` (optional `subagent` name, defaulting to `general-purpose`) runs `loop.ts` asynchronously with a fresh isolated context — the AFM body as system prompt plus a fixed return contract, and the definition's iteration/model overrides; `get_task_result` returns only the final result text; `list_tasks` shows statuses |
+| `trace.ts` | Fire-and-forget HTTP trace sink: posts each run's ordered message sequence (initial → agent/reasoning → tool_call/tool_result → end_turn) with per-message token usage and run-level totals to the planner's `/api/traces*` endpoints; ordered via an internal promise chain; failures logged once, never break the run |
 | `config.ts` | Env contract (`ANTHROPIC_*`, `MQTT_URL`, `PLANNER_BASE_URL`, `MAX_TOOL_STEPS`, paths) |
 
 Behavior per event: fresh conversation (stateless across events), the event
@@ -156,6 +162,7 @@ rules, loop safety).
 | AI chat API | HTTP/JSON, conversation + page context in, reply + actions out | `AiChatPanel` → Nitro → Anthropic | Tool loop capped at 8 steps; 503 when AI env vars absent |
 | MCP protocol | JSON-RPC over stdio | External AI client / event agent → MCP server | 17 tools; zod-validated arguments; requests to the API carry `x-planner-source: agent` |
 | Planning event stream | MQTT (Mosquitto), topic `planner/events/{collection}/{action}` | Nitro store → event agent | QoS 1, fire-and-forget; payload carries `source` for loop protection; deletes not published |
+| Trace API | HTTP/JSON (`/api/traces*`) | Agent trace sink + AI chat (in-process `tracedb`) → Nitro → PostgreSQL | Write endpoints tag `x-planner-source: agent`; reads power the `/traces` UI |
 | Store API | In-process TypeScript functions | API handlers, AI util → store | The only code path that writes `db.json` |
 
 ## 5. Capability Realization Map

@@ -57,6 +57,8 @@ the tool boundaries noted above.
 | C8 AI-assisted planning (agentic) | MCP server exposing 17 tools so external AI clients can query and mutate the plan (read/create/update/status for epics, stories, tasks; read for projects). | Operational |
 | C9 Hierarchy navigation | Tree view of the full product/structure/work hierarchy. | Operational |
 | C12 Event-driven autonomous planning | Every epic/story/task create-or-update is published as an MQTT event; a resident agent reacts per its skills — clarifying vague items, decomposing epics, or deliberately doing nothing. Owner-authority guardrails: no deletes, no product creation, self-caused events ignored. | Operational |
+| C13 Agent trace review | Every agent run (event agent, subagents, UI chat) is persisted to PostgreSQL as an ordered message sequence — including reasoning blocks and per-message/run token usage — and reviewable in the UI (`/traces`), supporting oversight of autonomous actions and token-efficiency comparison. | Operational |
+| C14 Agent discovery and management | The Agents area (`/agents`, `GET /api/agents`) lists every agent in the system — built-in actors and AFM subagent definitions — with name, description, version and icon, plus search. AFM definitions can be created, edited, imported (validated before acceptance) and exported (lossless, re-importable) from the UI; changes take effect without restarting the event agent. | Operational |
 
 ## 5. Value Streams and Business Processes
 
@@ -112,6 +114,7 @@ the MCP channel.
 | MCP planning service | External AI assistants | stdio MCP server proxying the REST API; tools for list/get/create/update/status on epics, stories, tasks and read access to projects. |
 | Planning event stream | Event-driven planning agent | Fire-and-forget MQTT publication of every epic/story/task create-or-update, tagged with the write's source (`user`, `ai-chat`, or `agent`). |
 | Event-driven planning agent | The plan itself (autonomously) | Serialized Anthropic tool-loop per event; acts through the MCP tools within skill-defined rules; delegates substantial work to isolated subagents ("tasks") that return only their result. |
+| Trace review | Product owner | PostgreSQL-backed record of every agent run's full message sequence, reviewable in the `/traces` UI — supports oversight of autonomous actions. |
 
 ## 7. Business Entities (conceptual)
 

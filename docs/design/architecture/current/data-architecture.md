@@ -87,6 +87,25 @@ cascade; nullable and unvalidated server-side).
 | Concurrency | None: single in-process cache, no locking, no transactions; correctness relies on the single-writer principle and one running server instance |
 | Durability | Synchronous `writeFileSync` on each mutation; no journaling, versioning, or backup mechanism |
 
+### 4.1 Trace store (PostgreSQL)
+
+Agent run traces live in a separate store: a `postgres:16-alpine` container
+(`postgres-data` volume), accessed **only** by the Nitro server
+(`server/utils/tracedb.ts`, `pg` pool via `DATABASE_URL`). Agents (event
+agent, subagents) post traces through the REST API, preserving the
+single-writer principle.
+
+| Table | Columns | Notes |
+| --- | --- | --- |
+| `traces` | id (TEXT PK), agent, label, status (`running`/`finished`/`error`), created_at, finished_at, total_input_tokens, total_output_tokens, total_tokens, model_calls | One row per agent run; token columns nullable (legacy runs show "usage unavailable") |
+| `messages` | id (BIGSERIAL), trace_id (FK, cascade), seq (unique per trace), kind (`initial`/`agent`/`reasoning`/`tool_call`/`tool_result`/`end_turn`/`error`), role, content, payload (JSONB), usage (JSONB), created_at | Full ordered message sequence; seq computed server-side; usage holds the producing model call's input/output/total tokens |
+
+Schema is created idempotently on first use (`CREATE TABLE IF NOT EXISTS` plus
+`ADD COLUMN IF NOT EXISTS` upgrades).
+Trace persistence is best-effort: database failures are logged and never
+fail an agent run or a planner write. Traces are review data, not plan data —
+the plan of record remains `data/db.json`.
+
 ## 5. Data Lifecycle
 
 | Stage | Mechanism |

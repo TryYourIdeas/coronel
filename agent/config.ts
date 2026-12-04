@@ -18,4 +18,5 @@ export const config = {
   maxToolSteps: Number(process.env.MAX_TOOL_STEPS || 12),
   mcpServerPath: process.env.MCP_SERVER_PATH || fileURLToPath(new URL('../mcp/server.ts', import.meta.url)),
   skillsDir: process.env.SKILLS_DIR || fileURLToPath(new URL('./skills', import.meta.url)),
+  agentsDir: process.env.AGENTS_DIR || fileURLToPath(new URL('./agents', import.meta.url)),
 }
