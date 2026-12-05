@@ -13,6 +13,7 @@ export const COLLECTIONS = [
   'epics',
   'stories',
   'tasks',
+  'comments',
 ] as const
 
 export type Collection = (typeof COLLECTIONS)[number]
@@ -29,6 +30,7 @@ export const FIELDS: Record<Collection, string[]> = {
   epics: ['productId', 'title', 'description', 'status'],
   stories: ['epicId', 'title', 'description', 'status', 'applicationId', 'moduleId', 'componentId', 'documentIds'],
   tasks: ['storyId', 'title', 'description', 'status'],
+  comments: ['entityType', 'entityId', 'author', 'text'],
 }
 
 export const REQUIRED: Record<Collection, string[]> = {
@@ -40,9 +42,19 @@ export const REQUIRED: Record<Collection, string[]> = {
   epics: ['productId', 'title'],
   stories: ['epicId', 'title'],
   tasks: ['storyId', 'title'],
+  comments: ['entityType', 'entityId', 'author', 'text'],
 }
 
 export const STATUSES = ['backlog', 'todo', 'in_progress', 'finished', 'done', 'cancelled']
+
+export const COMMENT_ENTITY_TYPES = ['epic', 'story', 'task']
+
+// Collections whose deletion also removes the comments attached to their items.
+const COMMENTED: Partial<Record<Collection, string>> = {
+  epics: 'epic',
+  stories: 'story',
+  tasks: 'task',
+}
 
 const CHILDREN: Partial<Record<Collection, { collection: Collection, key: string }[]>> = {
   products: [
@@ -146,6 +158,12 @@ export function deleteItem(collection: Collection, id: string): boolean {
       deleteItem(child.collection, orphan.id)
     }
   }
+  const commentType = COMMENTED[collection]
+  if (commentType) {
+    data.comments = data.comments.filter(
+      comment => !(comment.entityType === commentType && comment.entityId === id),
+    )
+  }
   save()
   return true
 }
@@ -162,6 +180,9 @@ function pick(collection: Collection, data: Item): Item {
   }
   if (out.documentIds !== undefined && !Array.isArray(out.documentIds)) {
     throw createError({ statusCode: 400, statusMessage: 'documentIds must be an array' })
+  }
+  if (out.entityType !== undefined && !COMMENT_ENTITY_TYPES.includes(out.entityType)) {
+    throw createError({ statusCode: 400, statusMessage: `Invalid entityType: ${out.entityType}` })
   }
   return out
 }

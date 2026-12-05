@@ -25,7 +25,7 @@ source code are addressed in `technology-architecture.md`.
 
 ### 3.1 Entity catalog
 
-Eight collections, grouped into three domains:
+Nine collections, grouped into four domains:
 
 **Structural decomposition** (how a product's codebase is organized):
 
@@ -44,6 +44,12 @@ Eight collections, grouped into three domains:
 | Story | epicId, title, description, status, applicationId?, moduleId?, componentId?, documentIds[] | child of Epic; parent of Task; optional refs to structure and Documents |
 | Task | storyId, title, description, status | child of Story |
 
+**Collaboration**:
+
+| Entity | Key attributes | Relationships |
+| --- | --- | --- |
+| Comment | entityType (`epic` \| `story` \| `task`), entityId, author, text, createdAt | polymorphic child of Epic/Story/Task (cascade-deleted with the commented entity) |
+
 **Artifacts**:
 
 | Entity | Key attributes | Relationships |
@@ -58,6 +64,7 @@ Product ─┬─ Application ─── Module ─── Component
          └─ Document ←····· (Story.documentIds, N:N)
 
 Story ·····→ Application / Module / Component   (optional, nullable refs)
+Comment ·····→ Epic | Story | Task              (polymorphic; cascades on delete of the commented entity)
 ```
 
 Solid arrows: ownership (cascade-delete). Dotted arrows: references (no
@@ -71,7 +78,7 @@ cascade; nullable and unvalidated server-side).
 - `status`: constrained to the lifecycle enum
   `backlog | todo | in_progress | finished | done | cancelled`;
   defaults to `backlog` on create for Epic, Story, Task. Products,
-  Applications, Modules, Components, and Documents carry no status.
+  Applications, Modules, Components, Documents, and Comments carry no status.
 - Derived view model (not stored): **Board** — per-product join of epics and
   stories, where each story is enriched with `epicTitle`, `taskTotal`, and
   `taskDone` (tasks with status `done` or `cancelled` count as done).
@@ -113,7 +120,7 @@ the plan of record remains `data/db.json`.
 | Create | `POST /api/{collection}` — required-field validation, field allow-list, UUID + `createdAt` assignment, status default. |
 | Read | `GET /api/{collection}` (with equality filters via query params), `GET /api/{collection}/{id}`, `GET /api/boards/{id}` (derived join). |
 | Update | `PUT /api/{collection}/{id}` — partial update restricted to allow-listed fields; status enum validated; `updatedAt` stamped. |
-| Delete | `DELETE /api/{collection}/{id}` — recursive cascade to children per the `CHILDREN` map. Reference fields pointing at deleted records (e.g. `Story.applicationId`, `documentIds`) are **not** cleaned up. |
+| Delete | `DELETE /api/{collection}/{id}` — recursive cascade to children per the `CHILDREN` map, plus comments attached to a deleted epic/story/task. Reference fields pointing at deleted records (e.g. `Story.applicationId`, `documentIds`) are **not** cleaned up. |
 
 ## 6. Data Distribution Across Consumers
 
@@ -121,7 +128,7 @@ the plan of record remains `data/db.json`.
 | --- | --- | --- |
 | Web UI (Nuxt pages/components) | REST API | Full CRUD on all collections, board reads |
 | AI chat (`/api/ai/chat`) | In-process store calls (`getItem`, `createItem`, `updateItem`) | Reads/writes limited to epics, stories, tasks |
-| MCP server (`mcp/server.ts`) | REST API over HTTP (proxy; never touches the file) | List/get projects; list/get/create/status-set epics, stories, tasks; parent existence checked client-side before create |
+| MCP server (`mcp/server.ts`) | REST API over HTTP (proxy; never touches the file) | List/get projects; list/get/create/status-set epics, stories, tasks; read/add comments (`read_comments`, `add_comment`); parent existence checked client-side before create and before commenting |
 
 Note: the AI chat is the one component that bypasses HTTP and calls the store
 directly — acceptable because it runs inside the same Nitro process as the
@@ -131,8 +138,9 @@ single writer.
 
 Enforced today:
 
-- Required fields per collection (`name`/`title` plus the parent id).
+- Required fields per collection (`name`/`title` plus the parent id; for comments: entityType, entityId, author, text).
 - Status values restricted to the lifecycle enum.
+- Comment `entityType` restricted to `epic | story | task`.
 - `documentIds` must be an array.
 - Cascade deletion prevents orphaned ownership chains.
 - Corrupt data file fails the request loudly instead of resetting the DB.
