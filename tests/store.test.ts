@@ -136,6 +136,81 @@ describe('deleteItem', () => {
   })
 })
 
+describe('comments collection', () => {
+  it('creates a comment with id and createdAt, and persists it', () => {
+    const comment = store.createItem('comments', {
+      entityType: 'epic',
+      entityId: 'e1',
+      author: 'Ana',
+      text: 'Looks good',
+    })
+
+    expect(comment.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+    expect(comment.createdAt).toBeTruthy()
+    expect(store.getItem('comments', comment.id)).toEqual(comment)
+
+    const onDisk = JSON.parse(readFileSync(process.env.DATA_FILE!, 'utf8'))
+    expect(onDisk.comments).toHaveLength(1)
+    expect(onDisk.comments[0].text).toBe('Looks good')
+  })
+
+  it('rejects each missing required field with 400', () => {
+    const base = { entityType: 'story', entityId: 's1', author: 'Ana', text: 'Hi' }
+    for (const field of ['entityType', 'entityId', 'author', 'text'] as const) {
+      const data = { ...base }
+      delete data[field]
+      expectHttpError(() => store.createItem('comments', data), 400)
+    }
+  })
+
+  it('rejects a blank text with 400', () => {
+    expectHttpError(
+      () => store.createItem('comments', { entityType: 'task', entityId: 't1', author: 'Ana', text: '   ' }),
+      400,
+    )
+  })
+
+  it('rejects an unknown entityType with 400', () => {
+    expectHttpError(
+      () => store.createItem('comments', { entityType: 'product', entityId: 'p1', author: 'Ana', text: 'Hi' }),
+      400,
+    )
+  })
+
+  it('rejects an invalid entityType on update with 400', () => {
+    const comment = store.createItem('comments', { entityType: 'epic', entityId: 'e1', author: 'Ana', text: 'Hi' })
+    expectHttpError(() => store.updateItem('comments', comment.id, { entityType: 'nope' }), 400)
+  })
+
+  it('lists comments filtered by entityType and entityId', () => {
+    store.createItem('comments', { entityType: 'epic', entityId: 'e1', author: 'A', text: '1' })
+    store.createItem('comments', { entityType: 'epic', entityId: 'e1', author: 'B', text: '2' })
+    store.createItem('comments', { entityType: 'story', entityId: 's1', author: 'A', text: '3' })
+
+    expect(store.listItems('comments', { entityType: 'epic', entityId: 'e1' })).toHaveLength(2)
+    expect(store.listItems('comments', { entityType: 'story', entityId: 's1' })).toHaveLength(1)
+    expect(store.listItems('comments')).toHaveLength(3)
+  })
+
+  it('cascades comment deletion when the commented entity is deleted', () => {
+    const product = store.createItem('products', { name: 'P' })
+    const epic = store.createItem('epics', { productId: product.id, title: 'E' })
+    const story = store.createItem('stories', { epicId: epic.id, title: 'S' })
+    const task = store.createItem('tasks', { storyId: story.id, title: 'T' })
+    const epicComment = store.createItem('comments', { entityType: 'epic', entityId: epic.id, author: 'A', text: 'e' })
+    const storyComment = store.createItem('comments', { entityType: 'story', entityId: story.id, author: 'A', text: 's' })
+    const taskComment = store.createItem('comments', { entityType: 'task', entityId: task.id, author: 'A', text: 't' })
+    const otherComment = store.createItem('comments', { entityType: 'task', entityId: 'other-task', author: 'A', text: 'o' })
+
+    expect(store.deleteItem('epics', epic.id)).toBe(true)
+
+    expect(store.getItem('comments', epicComment.id), 'epic comment should be gone').toBeUndefined()
+    expect(store.getItem('comments', storyComment.id), 'story comment should be gone').toBeUndefined()
+    expect(store.getItem('comments', taskComment.id), 'task comment should be gone').toBeUndefined()
+    expect(store.getItem('comments', otherComment.id), 'unrelated comment should survive').toBeDefined()
+  })
+})
+
 describe('listItems', () => {
   it('filters by exact field match', () => {
     store.createItem('stories', { epicId: 'e1', title: 'S1' })

@@ -234,7 +234,7 @@ async function removeTask(id: string) {
     <ul v-if="tasks?.length" class="item-list">
       <li v-for="task in tasks" :key="task.id" class="card row">
         <div class="grow column-stack">
-          <strong>{{ task.title }}</strong>
+          <NuxtLink :to="`/tasks/${task.id}`"><strong>{{ task.title }}</strong></NuxtLink>
           <span v-if="task.description" class="muted">{{ task.description }}</span>
         </div>
         <StatusSelect :status="task.status" collection="tasks" :id="task.id" @updated="refreshTasks" />
@@ -242,6 +242,9 @@ async function removeTask(id: string) {
       </li>
     </ul>
     <p v-else class="muted">No tasks yet.</p>
+
+    <h2>Comments</h2>
+    <CommentsSection entity-type="story" :entity-id="storyId" />
   </div>
   <div v-else>
     <h1>Story not found</h1>

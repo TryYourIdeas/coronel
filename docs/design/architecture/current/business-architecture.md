@@ -54,11 +54,12 @@ the tool boundaries noted above.
 | C5 Progress visualization | Product board view aggregating epics and stories with task completion counts. | Operational |
 | C6 Document management | Attach specification/design/plan/other documents to products and link them to stories. | Data model present; minimal workflow |
 | C7 AI-assisted planning (conversational) | Chat endpoint that reasons over the current plan. | Operational |
-| C8 AI-assisted planning (agentic) | MCP server exposing 17 tools so external AI clients can query and mutate the plan (read/create/update/status for epics, stories, tasks; read for projects). | Operational |
+| C8 AI-assisted planning (agentic) | MCP server exposing 19 tools so external AI clients can query and mutate the plan (read/create/update/status for epics, stories, tasks; read for projects; read/add comments). | Operational |
 | C9 Hierarchy navigation | Tree view of the full product/structure/work hierarchy. | Operational |
 | C12 Event-driven autonomous planning | Every epic/story/task create-or-update is published as an MQTT event; a resident agent reacts per its skills — clarifying vague items, decomposing epics, or deliberately doing nothing. Owner-authority guardrails: no deletes, no product creation, self-caused events ignored. | Operational |
 | C13 Agent trace review | Every agent run (event agent, subagents, UI chat) is persisted to PostgreSQL as an ordered message sequence — including reasoning blocks and per-message/run token usage — and reviewable in the UI (`/traces`), supporting oversight of autonomous actions and token-efficiency comparison. | Operational |
 | C14 Agent discovery and management | The Agents area (`/agents`, `GET /api/agents`) lists every agent in the system — all AFM definitions, including the event agent and the UI chat assistant themselves — with name, description, version and icon, plus search. Definitions can be created, edited, imported (validated before acceptance) and exported (lossless, re-importable) from the UI; both runtimes reread their definitions (event agent per event, chat per request), so changes take effect without a restart, and embedded defaults cover missing/corrupt files. | Operational |
+| C15 Comments on planning items | Epics, stories and tasks carry a discussion thread: users read and add comments (author, text, server-set timestamp) in the UI next to the item, and MCP clients do the same via `read_comments`/`add_comment`. Comments cascade-delete with their entity and do not trigger events. | Operational |
 
 ## 5. Value Streams and Business Processes
 

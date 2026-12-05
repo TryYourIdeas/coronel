@@ -67,6 +67,17 @@ export interface Task {
   status: Status
 }
 
+export type CommentEntityType = 'epic' | 'story' | 'task'
+
+export interface Comment {
+  id: string
+  entityType: CommentEntityType
+  entityId: string
+  author: string
+  text: string
+  createdAt: string
+}
+
 export interface BoardStory extends Story {
   epicTitle: string
   taskTotal: number

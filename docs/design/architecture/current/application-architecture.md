@@ -66,10 +66,10 @@ Server-rendered/hydrated Vue 3 UI for the product owner.
 | --- | --- | --- |
 | Pages — overview | `pages/index.vue`, `pages/tree.vue` | Product listing/entry; full hierarchy tree navigation (`TreeItem.vue` renders recursively) |
 | Pages — structure | `pages/products/[id].vue`, `pages/applications/[id].vue`, `pages/modules/[id].vue` | Inspect and edit one structural entity and its children |
-| Pages — work | `pages/epics/[id].vue`, `pages/stories/[id].vue`, `pages/boards/[id].vue` | Inspect/edit epics and stories; product board view (epics + stories with task done/total counts) |
+| Pages — work | `pages/epics/[id].vue`, `pages/stories/[id].vue`, `pages/tasks/[id].vue`, `pages/boards/[id].vue` | Inspect/edit epics, stories and tasks; task detail page (status, description, comments) linked from the story page; product board view (epics + stories with task done/total counts) |
 | Pages — traces | `pages/traces/index.vue`, `pages/traces/[id].vue` | Trace review: newest-first list with initial message/agent/status/total tokens; detail page rendering the full ordered message sequence with color-coded kinds (incl. reasoning), per-message usage badges, aggregated totals, and expandable payloads (helpers in `app/utils/traces.ts`) |
 | Pages — agents | `pages/agents/index.vue`, `pages/agents/new.vue`, `pages/agents/[id].vue`, `components/AgentForm.vue` | Agents area: card grid of built-in and AFM agents (avatar, name, version, truncated description with fallback), live case-insensitive search, loading/empty/error-with-retry states, Add/Import/Edit/Export actions; the editor form offers structured fields plus a raw AFM tab with shared client/server validation, dirty-form navigation guard, and save-error recovery that keeps input |
-| Shared components | `StatusBadge.vue`, `StatusSelect.vue` | Consistent status display and lifecycle transitions |
+| Shared components | `StatusBadge.vue`, `StatusSelect.vue`, `CommentsSection.vue` | Consistent status display and lifecycle transitions; reusable comment thread (list + add form) embedded in the epic, story and task pages |
 | AI panel | `AiChatPanel.vue` + `composables/useAiContext.ts` | Per-page chat with the embedded assistant; the composable captures live page context (entity on screen, its children, and visible form states) and sends it with each message |
 | Constants | `utils/constants.ts` | Shared enums/labels (statuses, document types) |
 
@@ -80,7 +80,7 @@ the Nitro REST API.
 
 | Endpoint group | Files | Responsibility |
 | --- | --- | --- |
-| Generic collection CRUD | `[collection]/index.get.ts`, `index.post.ts`, `[id].get.ts`, `[id].put.ts`, `[id].delete.ts` | One handler set serving all eight collections; collection name validated against the store's catalog; GET list supports equality filters via query params |
+| Generic collection CRUD | `[collection]/index.get.ts`, `index.post.ts`, `[id].get.ts`, `[id].put.ts`, `[id].delete.ts` | One handler set serving all nine collections; collection name validated against the store's catalog; GET list supports equality filters via query params |
 | Boards | `boards/[id].get.ts` | Derived read model: product + epics + stories enriched with `epicTitle`, `taskTotal`, `taskDone` |
 | Traces | `traces/index.post.ts`, `index.get.ts`, `[id].get.ts`, `[id].patch.ts`, `[id]/messages.post.ts` | Trace ingestion (create run, append message with optional usage, finish with optional token totals) and review reads (list newest-first with initial message and total tokens, detail with ordered messages); backed by `tracedb.ts` (PostgreSQL) |
 | Agents | `agents/index.get.ts`, `index.post.ts`, `import.post.ts`, `[id].get.ts`, `[id].put.ts` + `server/utils/agents.ts` | Lists every agent in the system for the Agents area — all AFM definitions scanned from `agent/agents/` (shared parser `shared/afm.ts`, form model/validator `shared/afm-form.ts`; the built-in registry is currently empty — event agent and UI chat ship as AFM files too); bounded by `limit`. Create/update/import write AFM files through the same shared validation (field-level 400s, 409 on duplicates, renames move the file) |
@@ -113,14 +113,15 @@ Separate long-running Node process, started by MCP clients over stdio.
 
 - Pure **REST proxy**: calls `PLANNER_BASE_URL/api/...`; never imports the
   store or touches `db.json`, preserving the single-writer rule.
-- Exposes 17 tools: `list_projects`, `get_project`, and
-  `list/get/create/update/set-status` for epics, stories, tasks.
+- Exposes 19 tools: `list_projects`, `get_project`,
+  `list/get/create/update/set-status` for epics, stories, tasks, plus
+  `read_comments` and `add_comment` (registered from `mcp/comments.ts`).
 - Every outgoing request carries `x-planner-source: agent`, which the planner
   tags onto published MQTT events (loop protection for the event agent).
 - Vocabulary adapter: renames the `products` collection to `projects` for MCP
   consumers and hides status on projects.
-- Guard: `create_*` tools verify the parent exists before creating (the REST
-  API does not).
+- Guard: `create_*` and `add_comment` tools verify the parent/entity exists
+  before writing (the REST API does not).
 - Requires the Nuxt app to be running; fails with an actionable error
   otherwise.
 
@@ -165,7 +166,7 @@ rules, loop safety).
 | Planning REST API | HTTP/JSON, generic CRUD per collection | Frontend → Nitro; MCP server → Nitro | No auth; no pagination; equality filters only |
 | Board API | HTTP/JSON, derived read model | Frontend → Nitro | `GET /api/boards/{productId}` |
 | AI chat API | HTTP/JSON, conversation + page context in, reply + actions out | `AiChatPanel` → Nitro → Anthropic | Tool loop capped at 8 steps; 503 when AI env vars absent |
-| MCP protocol | JSON-RPC over stdio | External AI client / event agent → MCP server | 17 tools; zod-validated arguments; requests to the API carry `x-planner-source: agent` |
+| MCP protocol | JSON-RPC over stdio | External AI client / event agent → MCP server | 19 tools; zod-validated arguments; requests to the API carry `x-planner-source: agent` |
 | Planning event stream | MQTT (Mosquitto), topic `planner/events/{collection}/{action}` | Nitro store → event agent | QoS 1, fire-and-forget; payload carries `source` for loop protection; deletes not published |
 | Trace API | HTTP/JSON (`/api/traces*`) | Agent trace sink + AI chat (in-process `tracedb`) → Nitro → PostgreSQL | Write endpoints tag `x-planner-source: agent`; reads power the `/traces` UI |
 | Store API | In-process TypeScript functions | API handlers, AI util → store | The only code path that writes `db.json` |
@@ -184,6 +185,7 @@ rules, loop safety).
 | C8 AI-assisted planning (agentic) | MCP server |
 | C9 Hierarchy navigation | `tree.vue` + `TreeItem.vue` |
 | C12 Event-driven autonomous planning | `events.ts` publisher, Mosquitto, `agent/` (loop, MCP client, skills, subagents) |
+| C15 Comments on planning items | `CommentsSection.vue`, task page, generic CRUD for `comments`, store cascade + entityType validation, MCP `read_comments`/`add_comment` |
 
 ## 6. Key Design Decisions
 
@@ -199,7 +201,6 @@ rules, loop safety).
 
 | Gap | Candidate direction |
 | --- | --- |
-| No task-level page (tasks edited via story page only) | Add `pages/tasks/[id].vue` if task-centric workflows grow |
 | Documents have CRUD but almost no UI/workflow | Build document management into product/story pages |
 | Frontend and MCP duplicate validation knowledge (statuses, parents) | Share schemas via `shared/`; move parent validation server-side |
 | No component-level UI beyond module pages (no `components/[id].vue`) | Add if component granularity becomes useful |

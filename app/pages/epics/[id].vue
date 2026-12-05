@@ -83,6 +83,9 @@ async function removeStory(id: string) {
       </li>
     </ul>
     <p v-else class="muted">No stories yet.</p>
+
+    <h2>Comments</h2>
+    <CommentsSection entity-type="epic" :entity-id="epicId" />
   </div>
   <div v-else>
     <h1>Epic not found</h1>
