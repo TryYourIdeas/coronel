@@ -1,8 +1,9 @@
 import { connect as mqttConnect } from 'mqtt'
 import { config } from './config.ts'
 import { callMcpTool, listMcpTools } from './mcp.ts'
-import { executeLoadSkill, loadSkillTool, loadSkills, skillIndexPrompt, type Skill } from './skills.ts'
-import { loadSubagentDefs, subagentIndexPrompt, type SubagentDef } from './subagents.ts'
+import { executeLoadSkill, loadSkillTool, loadSkills } from './skills.ts'
+import { loadSubagentBody, loadSubagentDefs, type SubagentDef } from './subagents.ts'
+import { buildEventSystemPrompt, EVENT_AGENT_NAME, plannerContext, resolveEventAgentDef } from './event-agent.ts'
 import { runLoop, type LoopTool } from './loop.ts'
 import { executeTaskTool, taskToolDefs, type SubagentContext } from './tasks.ts'
 import { createHttpTraceSink } from './trace.ts'
@@ -10,31 +11,6 @@ import { createHttpTraceSink } from './trace.ts'
 function log(...args: unknown[]) {
   console.log(new Date().toISOString(), ...args)
 }
-
-function baseSystemPrompt(skills: Skill[], subagentDefs: SubagentDef[]): string {
-  return [
-    'You are an autonomous planning agent for "Coronel Planner", a product planning app where Products contain Epics, Epics contain User Stories, and Stories contain Tasks. Valid statuses: backlog, todo, in_progress, finished, done, cancelled.',
-    '',
-    'Installed skills (load with load_skill before acting; start with "planner-conventions" unless the event obviously needs none):',
-    skillIndexPrompt(skills),
-    '',
-    'Available subagents for spawn_task (each runs asynchronously in its own isolated context and returns only its final result; pass the name via the subagent parameter, omit for general-purpose):',
-    subagentIndexPrompt(subagentDefs),
-    '',
-    'You act on the live planner data through the mcp__ tools.',
-  ].join('\n')
-}
-
-const MAIN_RULES = [
-  'You are woken once per planning event. Rules:',
-  '- Act only on what this event warrants; do not cascade edits to unrelated items, and touch each item at most once per run.',
-  '- Events caused by your own writes are filtered out before they reach you; never try to react to your own changes.',
-  '- Prefer small, high-value improvements: clarify a vague title or description, decompose a new epic into stories or a story into tasks when the content clearly implies them, fix an obviously wrong status.',
-  '- You have no delete tools and cannot create products; never try.',
-  '- For substantial self-contained work, delegate with spawn_task and collect the outcome with get_task_result.',
-  '- If no useful action exists (e.g. a pure status change), call no tools and reply with one short sentence.',
-  '- Keep your final reply under 100 words; it is logged, not shown in a UI.',
-].join('\n')
 
 const SUBAGENT_RULES = [
   'You are a subagent executing one delegated task in an isolated context.',
@@ -60,8 +36,9 @@ async function main() {
 
   const subagentCtx: SubagentContext = {
     tools: [...mcpToolDefs, loadSkillTool],
-    system: `${baseSystemPrompt(skills, subagentDefs)}\n\n${SUBAGENT_RULES}`,
+    system: `${plannerContext(skills, subagentDefs)}\n\n${SUBAGENT_RULES}`,
     subagents: subagentDefs,
+    context: plannerContext(skills, subagentDefs),
     createSink: () => createHttpTraceSink(config.plannerBaseUrl),
     execute: async (name, input) => {
       if (name.startsWith('mcp__')) return callMcpTool(name.slice('mcp__'.length), input)
@@ -101,11 +78,28 @@ async function main() {
     log(`event ${topic} id=${event.id} source=${event.source}`)
     // Rescan definitions per event: agents created or edited at runtime
     // through the Agents area take effect without restarting this process.
-    subagentCtx.subagents = loadSubagentDefs(config.agentsDir)
-    const mainSystem = `${baseSystemPrompt(skills, subagentCtx.subagents)}\n\n${MAIN_RULES}`
+    const defs = loadSubagentDefs(config.agentsDir)
+    subagentCtx.subagents = defs
+    subagentCtx.context = plannerContext(skills, defs)
+
+    // The event agent is itself an AFM definition; fall back to the embedded
+    // default when the file is missing or unreadable so a bad edit degrades
+    // behaviour but never stops the pipeline.
+    const eventDef = resolveEventAgentDef(defs)
+    let eventBody: string | null = null
+    if (eventDef) {
+      try {
+        eventBody = loadSubagentBody(eventDef)
+      }
+      catch (err: any) {
+        log(`event-agent definition unreadable (${err?.message || err}); using built-in default`)
+      }
+    }
+    log(`prompt source: ${eventBody !== null ? `afm definition ${eventDef!.name}@${eventDef!.version}` : 'built-in default'}`)
+
     const result = await runLoop({
       label: 'main',
-      system: mainSystem,
+      system: buildEventSystemPrompt(eventBody, skills, defs),
       user: [
         'A planning event occurred in Coronel Planner. Decide whether and how to act, following your rules and skills.',
         '',
@@ -115,8 +109,10 @@ async function main() {
       ].join('\n'),
       tools: mainTools,
       execute: mainExecute,
+      maxSteps: eventDef?.maxIterations,
+      model: eventDef?.model,
       tracer: createHttpTraceSink(config.plannerBaseUrl),
-      traceAgent: 'event-agent',
+      traceAgent: EVENT_AGENT_NAME,
     })
     log(`run finished (${result.steps} steps, ${result.toolCalls.length} tool calls: ${result.toolCalls.join(', ') || 'none'}) — ${result.reply.slice(0, 400)}`)
   }

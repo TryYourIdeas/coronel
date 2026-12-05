@@ -17,7 +17,7 @@ export default defineEventHandler(async (event) => {
   const client = getAnthropicClient()
   const model = aiModel()
   const tools = buildTools(context)
-  const system = buildSystemPrompt(context)
+  const system = buildSystemPrompt(context, tools.map(t => t.name))
   const actions: AiActions = { formUpdates: [], dataChanges: [] }
 
   context.children ??= []

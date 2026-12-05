@@ -83,8 +83,8 @@ the Nitro REST API.
 | Generic collection CRUD | `[collection]/index.get.ts`, `index.post.ts`, `[id].get.ts`, `[id].put.ts`, `[id].delete.ts` | One handler set serving all eight collections; collection name validated against the store's catalog; GET list supports equality filters via query params |
 | Boards | `boards/[id].get.ts` | Derived read model: product + epics + stories enriched with `epicTitle`, `taskTotal`, `taskDone` |
 | Traces | `traces/index.post.ts`, `index.get.ts`, `[id].get.ts`, `[id].patch.ts`, `[id]/messages.post.ts` | Trace ingestion (create run, append message with optional usage, finish with optional token totals) and review reads (list newest-first with initial message and total tokens, detail with ordered messages); backed by `tracedb.ts` (PostgreSQL) |
-| Agents | `agents/index.get.ts`, `index.post.ts`, `import.post.ts`, `[id].get.ts`, `[id].put.ts` + `server/utils/agents.ts` | Lists every agent in the system for the Agents area: built-in actors (event agent, UI chat) plus AFM subagent definitions scanned from `agent/agents/` (shared parser `shared/afm.ts`, form model/validator `shared/afm-form.ts`); bounded by `limit`. Create/update/import write AFM files through the same shared validation (field-level 400s, 409 on duplicates, built-ins read-only, renames move the file) |
-| AI chat | `ai/chat.post.ts` | Conversational endpoint driving an Anthropic tool-use loop (max 8 steps) over the page context; executes `update_entity`, `create_story`, `create_task`, `fill_form` and returns the reply plus applied `dataChanges`/`formUpdates` |
+| Agents | `agents/index.get.ts`, `index.post.ts`, `import.post.ts`, `[id].get.ts`, `[id].put.ts` + `server/utils/agents.ts` | Lists every agent in the system for the Agents area — all AFM definitions scanned from `agent/agents/` (shared parser `shared/afm.ts`, form model/validator `shared/afm-form.ts`; the built-in registry is currently empty — event agent and UI chat ship as AFM files too); bounded by `limit`. Create/update/import write AFM files through the same shared validation (field-level 400s, 409 on duplicates, renames move the file) |
+| AI chat | `ai/chat.post.ts` | Conversational endpoint driving an Anthropic tool-use loop (max 8 steps) over the page context; executes `update_entity`, `create_epic`, `create_story`, `create_task`, `fill_form` and returns the reply plus applied `dataChanges`/`formUpdates`. Available on product (epics list), epic, and story pages |
 
 ### 3.3 Store (`server/utils/store.ts`)
 
@@ -94,13 +94,18 @@ field allow-lists, required-field validation, status validation, UUID/timestamp
 assignment, and cascade deletion. All API handlers and the AI util go through
 it.
 
-### 3.4 AI util (`server/utils/ai.ts`)
+### 3.4 AI util (`server/utils/ai.ts` + `server/utils/ai-chat-prompt.ts`)
 
 Encapsulates the embedded-assistant behavior: Anthropic client construction
 (cached, env-configured), tool definitions built from the page context (forms
-on screen become a `fill_form` enum), system prompt assembly, and tool
-execution against the store. `fill_form` results are returned to the frontend
-as instructions — the AI can propose form content, but only the user submits.
+on screen become a `fill_form` enum; `create_epic` defaults to the product on
+screen, available on the product page's epics list), system prompt assembly,
+and tool execution against the store. The system prompt identity/rules come
+from the editable `agent/agents/ai-chat.afm.md` definition (embedded fallback
+in `DEFAULT_AI_CHAT_PROMPT`), while page context, tool names, and the status
+vocabulary are generated per request. `fill_form` results are returned to the
+frontend as instructions — the AI can propose form content, but only the user
+submits.
 
 ### 3.5 MCP server (`mcp/server.ts`)
 
@@ -138,7 +143,7 @@ Separate long-running Node process (own container), plain TypeScript:
 
 | Module | Responsibility |
 | --- | --- |
-| `index.ts` | MQTT subscriber (`planner/events/#`, QoS 1); skips `source: "agent"` events; serializes handling (one LLM run at a time); assembles system prompt (role + skill index + rules) |
+| `index.ts` | MQTT subscriber (`planner/events/#`, QoS 1); skips `source: "agent"` events; serializes handling (one LLM run at a time). The event agent's own system prompt comes from its AFM definition (`agent/agents/event-agent.afm.md`, resolved per event, honouring `max_iterations`/`model.name`) with an embedded fallback (`event-agent.ts`) plus runtime-generated context (skills index, subagents index) |
 | `loop.ts` | Anthropic Messages tool-loop (max `MAX_TOOL_STEPS`, default 12), logging every tool call/result |
 | `mcp.ts` | MCP **client**: spawns `mcp/server.ts` as a stdio child (`PLANNER_BASE_URL` → planner container); tools exposed to the LLM as `mcp__<name>` |
 | `skills.ts` | Scans `agent/skills/<name>/SKILL.md`, parses frontmatter; index goes into the system prompt, bodies load on demand via the `load_skill` tool |

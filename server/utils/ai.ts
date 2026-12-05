@@ -1,8 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { STATUSES, createItem, getItem, updateItem } from './store'
+import { composeAiChatPrompt, loadAiChatBody } from './ai-chat-prompt'
 
 export interface AiContext {
-  kind: 'epic' | 'story'
+  kind: 'product' | 'epic' | 'story'
   entity: Record<string, any>
   children: Record<string, any>[]
   forms: Record<string, Record<string, any>>
@@ -52,6 +53,19 @@ export function buildTools(context: AiContext): Anthropic.Tool[] {
           status: { type: 'string', enum: [...STATUSES] },
         },
         required: ['collection', 'id'],
+      },
+    },
+    {
+      name: 'create_epic',
+      description: 'Create a new epic under a product. product_id defaults to the product on screen.',
+      input_schema: {
+        type: 'object' as const,
+        properties: {
+          product_id: { type: 'string' },
+          title: { type: 'string' },
+          description: { type: 'string' },
+        },
+        required: ['title'],
       },
     },
     {
@@ -105,21 +119,11 @@ export function buildTools(context: AiContext): Anthropic.Tool[] {
   return tools
 }
 
-export function buildSystemPrompt(context: AiContext): string {
-  return [
-    'You are an AI assistant embedded in "Coronel Planner", a product management app (Products contain Epics, Epics contain User Stories, Stories contain Tasks). The user is viewing one page and chats with you about the element on screen.',
-    '',
-    `Current page context as JSON (entity on screen, its children, and the live form states):`,
-    JSON.stringify({ kind: context.kind, entity: context.entity, children: context.children, forms: context.forms }),
-    '',
-    'Use the tools to act:',
-    '- update_entity: edit title/description/status of the entity on screen or one of its children (ids are in the context).',
-    '- create_story: add a user story to an epic (defaults to the epic on screen).',
-    '- create_task: add a task to a story (defaults to the story on screen).',
-    '- fill_form: type into a visible form so the user can review and submit it themselves.',
-    '',
-    'Rules: prefer tools over merely describing changes. Valid statuses: backlog, todo, in_progress, finished, done, cancelled. When asked to "fill"/"draft"/"prepare" something, use fill_form; when asked to add/create/edit directly, use the data tools. Keep replies short and say what you changed.',
-  ].join('\n')
+export function buildSystemPrompt(context: AiContext, toolNames: string[]): string {
+  // Identity and rules come from the editable ai-chat AFM definition
+  // (with an embedded fallback); page context, tool names and statuses are
+  // always generated from live state.
+  return composeAiChatPrompt(context, toolNames, loadAiChatBody(), STATUSES)
 }
 
 export function executeTool(name: string, input: Record<string, any>, context: AiContext, actions: AiActions): string {
@@ -140,6 +144,22 @@ export function executeTool(name: string, input: Record<string, any>, context: A
         const updated = updateItem(collection, input.id, fields)
         actions.dataChanges.push(`Updated ${collection.replace(/s$/, '')} "${updated!.title}"`)
         return JSON.stringify({ ok: true, entity: updated })
+      }
+      case 'create_epic': {
+        const title = typeof input.title === 'string' ? input.title.trim() : ''
+        if (!title) {
+          return JSON.stringify({ error: 'title is required' })
+        }
+        const productId = input.product_id || (context.kind === 'product' ? context.entity?.id : null)
+        if (!productId) {
+          return JSON.stringify({ error: 'product_id is required when not on a product page' })
+        }
+        if (!getItem('products', productId)) {
+          return JSON.stringify({ error: `product_id must reference an existing product ("${productId}" not found)` })
+        }
+        const epic = createItem('epics', { productId, title, description: input.description ?? '' })
+        actions.dataChanges.push(`Created epic "${epic.title}"`)
+        return JSON.stringify({ ok: true, epic })
       }
       case 'create_story': {
         const epicId = input.epic_id || (context.kind === 'epic' ? context.entity?.id : null)

@@ -133,13 +133,22 @@ PostgreSQL for later review:
 ## Agents area
 
 The **Agents** nav entry (`/agents`) lists every agent available in the
-system — the built-in actors (event agent, UI chat assistant) and the AFM
-subagent definitions from `agent/agents/` — with name, description, version
+system — all AFM agent definitions from `agent/agents/`, including the event
+agent and the UI chat assistant themselves — with name, description, version
 and icon, plus live search and loading/empty/error states. Data comes from
 `GET /api/agents` (bounded by `limit`, default 100), served by the Nitro
-server, which reads the same AFM files the event agent uses.
+server, which reads the same AFM files the runtimes use.
 
-AFM subagent definitions are editable at runtime from the UI:
+AFM agent definitions are editable at runtime from the UI:
+
+- The **event agent ships as `agent/agents/event-agent.afm.md`** and the
+  **UI chat assistant as `agent/agents/ai-chat.afm.md`**; both are
+  edited/exported/imported like any other definition. The event-agent process
+  rereads its definition per event (honouring `max_iterations`/`model.name`);
+  the chat rebuilds its system prompt from the file on every request. If a
+  file is deleted or unparsable, an embedded default prompt is used and
+  everything keeps running (event agent logs `prompt source: built-in
+  default`).
 
 - **Add Agent** opens a specification form (structured fields + raw
   Agent-Flavored Markdown tab) following the

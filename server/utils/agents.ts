@@ -12,24 +12,12 @@ export interface AgentEntry {
   source: 'builtin' | 'afm'
 }
 
-export const BUILTIN_AGENTS: AgentEntry[] = [
-  {
-    id: 'event-agent',
-    name: 'Event agent',
-    description: 'Autonomous planning agent woken by MQTT events whenever an epic, story or task is created or updated. Acts through the planner MCP tools within its installed skills.',
-    version: '1.0.0',
-    icon: null,
-    source: 'builtin',
-  },
-  {
-    id: 'ai-chat',
-    name: 'UI chat assistant',
-    description: 'Page-scoped chat assistant embedded in the web UI. Edits the entity on screen, drafts into visible forms, and creates stories and tasks on request.',
-    version: '1.0.0',
-    icon: null,
-    source: 'builtin',
-  },
-]
+// Agents defined in code rather than by an AFM file: listed for discovery
+// but not editable. Currently empty — both the event agent and the UI chat
+// assistant ship as AFM definitions in agent/agents/ and are fully editable;
+// their runtime processes fall back to embedded default prompts if the files
+// are removed. The mechanism stays for future code-only actors.
+export const BUILTIN_AGENTS: AgentEntry[] = []
 
 export function agentsDir(override?: string): string {
   return override || process.env.AGENTS_DIR || join(process.cwd(), 'agent', 'agents')

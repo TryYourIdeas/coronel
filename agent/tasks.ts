@@ -21,6 +21,9 @@ export interface SubagentContext {
   execute: (name: string, input: Record<string, any>) => Promise<string>
   subagents?: SubagentDef[]
   createSink?: () => TraceSink
+  // Live runtime context (planner facts, skill and subagent indexes) appended
+  // to AFM-defined subagent prompts so they can see what is installed.
+  context?: string
 }
 
 export interface SpawnOverrides {
@@ -120,7 +123,7 @@ export function executeTaskTool(name: string, input: Record<string, any>, ctx: S
       }
       const overrides: SpawnOverrides = chosen
         ? {
-            system: `${loadSubagentBody(chosen)}\n\n${RETURN_CONTRACT}`,
+            system: [loadSubagentBody(chosen), RETURN_CONTRACT, ctx.context].filter(Boolean).join('\n\n'),
             maxSteps: chosen.maxIterations,
             model: chosen.model,
             name: chosen.name,

@@ -1,7 +1,7 @@
 import { shallowRef } from 'vue'
 
 export interface AiContextData {
-  kind: 'epic' | 'story'
+  kind: 'product' | 'epic' | 'story'
   getEntity: () => Record<string, any> | null
   getChildren: () => Record<string, any>[]
   forms: Record<string, Record<string, any>>

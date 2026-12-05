@@ -35,12 +35,10 @@ beforeEach(() => {
 })
 
 describe('listAgents', () => {
-  it('lists built-in agents plus every AFM definition with id, name, description and icon', () => {
+  it('lists every AFM definition with id, name, description and icon', () => {
     const agents = listAgents(dirWith({ 'story-decomposer.afm.md': DECOMPOSER }))
 
     const ids = agents.map(a => a.id)
-    expect(ids).toContain('event-agent')
-    expect(ids).toContain('ai-chat')
     expect(ids).toContain('story-decomposer')
 
     const afm = agents.find(a => a.id === 'story-decomposer')!
@@ -58,7 +56,7 @@ describe('listAgents', () => {
     }
   })
 
-  it('returns only built-ins when the directory is missing', () => {
+  it('returns only built-ins (none by default) when the directory is missing', () => {
     const agents = listAgents(join(tmpdir(), 'no-such-agents-dir'))
     expect(agents.map(a => a.id)).toEqual(BUILTIN_AGENTS.map(a => a.id))
   })
@@ -107,10 +105,9 @@ describe('createAgent', () => {
     expect(err.data.form.toLowerCase()).toContain('parse')
   })
 
-  it('rejects duplicate names, including built-in agent ids', () => {
+  it('rejects duplicate names', () => {
     const dir = dirWith({ 'story-decomposer.afm.md': DECOMPOSER })
     expectHttpError(() => createAgent(validRaw('story-decomposer'), dir), 409)
-    expectHttpError(() => createAgent(validRaw('event-agent'), dir), 409)
   })
 })
 
@@ -119,7 +116,6 @@ describe('readAgentRaw', () => {
     const dir = dirWith({ 'story-decomposer.afm.md': DECOMPOSER })
     expect(readAgentRaw('story-decomposer', dir)).toBe(DECOMPOSER)
     expect(readAgentRaw('missing-agent', dir)).toBeNull()
-    expect(readAgentRaw('event-agent', dir)).toBeNull()
   })
 })
 
@@ -143,11 +139,6 @@ describe('updateAgent', () => {
     expect(entry.id).toBe('task-splitter')
     expect(existsSync(join(dir, 'task-splitter.afm.md'))).toBe(true)
     expect(existsSync(join(dir, 'story-decomposer.afm.md'))).toBe(false)
-  })
-
-  it('refuses to update built-in agents', () => {
-    const dir = dirWith({})
-    expectHttpError(() => updateAgent('event-agent', validRaw('event-agent'), dir), 400)
   })
 
   it('returns 404 for an unknown agent', () => {

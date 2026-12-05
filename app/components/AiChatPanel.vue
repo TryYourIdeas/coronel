@@ -81,7 +81,7 @@ function reset() {
       </header>
       <div ref="scroller" class="ai-messages">
         <p v-if="!messages.length" class="muted ai-hint">
-          Ask me to edit this {{ context?.kind }}'s title or description, add stories/tasks, or fill the form on screen.
+          Ask me to create epics, stories or tasks, edit what's on screen, or fill the visible form for you to review.
         </p>
         <div v-for="(message, index) in messages" :key="index" class="ai-msg" :class="`ai-msg--${message.role}`">
           <div class="ai-bubble">{{ message.content }}</div>

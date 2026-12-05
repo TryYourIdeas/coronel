@@ -12,6 +12,19 @@ const docForm = reactive({ name: '', type: 'specification', url: '' })
 const appForm = reactive({ name: '', description: '' })
 const epicForm = reactive({ title: '', description: '' })
 
+const { setAiContext, clearAiContext } = useAiContext()
+const aiContextData = {
+  kind: 'product' as const,
+  getEntity: () => product.value as Record<string, any> | null,
+  getChildren: () => (epics.value ?? []) as Record<string, any>[],
+  forms: { epic: epicForm },
+  refresh: async () => {
+    await Promise.all([refreshEpics(), refreshApplications(), refreshDocuments()])
+  },
+}
+setAiContext(aiContextData)
+onUnmounted(() => clearAiContext(aiContextData))
+
 async function addDocument() {
   if (!docForm.name.trim()) return
   await $fetch('/api/documents', { method: 'POST', body: { ...docForm, name: docForm.name.trim(), productId } })
