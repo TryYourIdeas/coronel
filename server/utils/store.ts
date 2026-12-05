@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 // Explicit (not Nitro auto-import) so the store stays importable from unit tests.
 import { publishEvent } from './events'
+import { SPRINT_DURATIONS, deriveEndDate, isValidSprintDate } from '../../shared/sprints'
 
 export const COLLECTIONS = [
   'products',
@@ -13,6 +14,7 @@ export const COLLECTIONS = [
   'epics',
   'stories',
   'tasks',
+  'sprints',
   'comments',
 ] as const
 
@@ -28,8 +30,9 @@ export const FIELDS: Record<Collection, string[]> = {
   modules: ['applicationId', 'name', 'description'],
   components: ['moduleId', 'name', 'description'],
   epics: ['productId', 'title', 'description', 'status'],
-  stories: ['epicId', 'title', 'description', 'status', 'applicationId', 'moduleId', 'componentId', 'documentIds'],
+  stories: ['epicId', 'title', 'description', 'status', 'applicationId', 'moduleId', 'componentId', 'documentIds', 'sprintId'],
   tasks: ['storyId', 'title', 'description', 'status'],
+  sprints: ['goal', 'startDate', 'duration', 'active'],
   comments: ['entityType', 'entityId', 'author', 'text'],
 }
 
@@ -42,6 +45,7 @@ export const REQUIRED: Record<Collection, string[]> = {
   epics: ['productId', 'title'],
   stories: ['epicId', 'title'],
   tasks: ['storyId', 'title'],
+  sprints: ['goal', 'startDate', 'duration'],
   comments: ['entityType', 'entityId', 'author', 'text'],
 }
 
@@ -114,6 +118,16 @@ export function getItem(collection: Collection, id: string): Item | undefined {
   return load()[collection].find(item => item.id === id)
 }
 
+function assertNoOtherActiveSprint(excludeId?: string) {
+  const active = load().sprints.find(sprint => sprint.active === true && sprint.id !== excludeId)
+  if (active) {
+    throw createError({
+      statusCode: 409,
+      statusMessage: `Sprint "${active.goal}" is already active; deactivate it first`,
+    })
+  }
+}
+
 export function createItem(collection: Collection, data: Item): Item {
   for (const field of REQUIRED[collection]) {
     const value = data[field]
@@ -125,8 +139,14 @@ export function createItem(collection: Collection, data: Item): Item {
   if (FIELDS[collection].includes('status') && !item.status) {
     item.status = 'backlog'
   }
-  if (collection === 'stories' && !Array.isArray(item.documentIds)) {
-    item.documentIds = []
+  if (collection === 'stories') {
+    if (!Array.isArray(item.documentIds)) item.documentIds = []
+    if (item.sprintId === undefined) item.sprintId = null
+  }
+  if (collection === 'sprints') {
+    if (typeof item.active !== 'boolean') item.active = false
+    if (item.active) assertNoOtherActiveSprint()
+    item.endDate = deriveEndDate(item.startDate, item.duration)
   }
   load()[collection].push(item)
   save()
@@ -138,6 +158,24 @@ export function updateItem(collection: Collection, id: string, data: Item): Item
   const item = getItem(collection, id)
   if (!item) return undefined
   const picked = pick(collection, data)
+  if (collection === 'sprints') {
+    if (picked.startDate !== undefined || picked.duration !== undefined) {
+      picked.endDate = deriveEndDate(picked.startDate ?? item.startDate, picked.duration ?? item.duration)
+    }
+    if (picked.active === true && item.active !== true) {
+      assertNoOtherActiveSprint(id)
+    }
+  }
+  if (
+    collection === 'stories'
+    && picked.sprintId !== undefined && picked.sprintId !== null
+    && item.sprintId && picked.sprintId !== item.sprintId
+  ) {
+    throw createError({
+      statusCode: 409,
+      statusMessage: 'Story is already assigned to a sprint; remove it from that sprint first',
+    })
+  }
   const changes: Record<string, { from: any, to: any }> = {}
   for (const [key, value] of Object.entries(picked)) {
     if (item[key] !== value) changes[key] = { from: item[key] ?? null, to: value }
@@ -164,6 +202,13 @@ export function deleteItem(collection: Collection, id: string): boolean {
       comment => !(comment.entityType === commentType && comment.entityId === id),
     )
   }
+  if (collection === 'sprints') {
+    // Unlike structural references, a dangling sprintId would corrupt the
+    // board's sprint/unscheduled filters, so it is pruned on delete.
+    for (const story of data.stories) {
+      if (story.sprintId === id) story.sprintId = null
+    }
+  }
   save()
   return true
 }
@@ -183,6 +228,15 @@ function pick(collection: Collection, data: Item): Item {
   }
   if (out.entityType !== undefined && !COMMENT_ENTITY_TYPES.includes(out.entityType)) {
     throw createError({ statusCode: 400, statusMessage: `Invalid entityType: ${out.entityType}` })
+  }
+  if (out.duration !== undefined && !(SPRINT_DURATIONS as readonly string[]).includes(out.duration)) {
+    throw createError({ statusCode: 400, statusMessage: `Invalid duration: ${out.duration}` })
+  }
+  if (out.startDate !== undefined && (typeof out.startDate !== 'string' || !isValidSprintDate(out.startDate))) {
+    throw createError({ statusCode: 400, statusMessage: 'startDate must be a valid YYYY-MM-DD date' })
+  }
+  if (out.active !== undefined && typeof out.active !== 'boolean') {
+    throw createError({ statusCode: 400, statusMessage: 'active must be a boolean' })
   }
   return out
 }
