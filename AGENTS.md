@@ -12,3 +12,17 @@ When creating a component:
 3. When the failing tests are ready, start writing the code to make the tests pass.
 
 A component is not complete until its tests exist and pass. When modifying a component, extend or adjust its tests in the same change.
+
+
+# Create a branch for every change in the code. 
+- Add any changes to the branch
+- Push the changes to the remote repository for review.
+commit messages must begin with:
+- feature: if they are a new feature
+- bugfix: if they are a bug fix
+- secfix: if they are a security fix
+- refactor: if they are a refactoring of the code
+- config: if they only add or change configuration files
+- docs: if they only create or update documentation
+Never commit changes to main
+Never merge into main
