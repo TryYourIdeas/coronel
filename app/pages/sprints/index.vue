@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import type { Sprint } from '~~/shared/types'
+import type { BoardStory, Sprint } from '~~/shared/types'
+import type { PlanningColumn } from '~~/shared/boards'
 import { SPRINT_DURATIONS, deriveEndDate, durationLabel, isValidSprintDate } from '~~/shared/sprints'
 import type { SprintDuration } from '~~/shared/sprints'
 
 const { data: sprints, refresh } = await useFetch<Sprint[]>('/api/sprints')
+const { data: planningBoard, refresh: refreshPlanningBoard } = await useFetch<{ columns: PlanningColumn[] }>('/api/planning-board')
 
 const sorted = computed(() =>
   [...(sprints.value ?? [])].sort((a, b) => b.startDate.localeCompare(a.startDate)),
@@ -31,6 +33,7 @@ async function addSprint() {
     })
     Object.assign(form, { goal: '', startDate: '', duration: 'one_week' })
     await refresh()
+    await refreshPlanningBoard()
   }
   catch (err) {
     error.value = errorMessage(err)
@@ -52,6 +55,46 @@ async function removeSprint(sprint: Sprint) {
   if (!confirm(`Delete sprint "${sprint.goal}"? Assigned stories return to the backlog.`)) return
   await $fetch(`/api/sprints/${sprint.id}`, { method: 'DELETE' })
   await refresh()
+  await refreshPlanningBoard()
+}
+
+const dragStoryId = ref<string | null>(null)
+const dragOverColumn = ref<string | null>(null)
+
+function onDragStart(story: BoardStory, event: DragEvent) {
+  dragStoryId.value = story.id
+  event.dataTransfer!.effectAllowed = 'move'
+  event.dataTransfer!.setData('text/plain', story.id)
+}
+
+function onDragEnd() {
+  dragStoryId.value = null
+  dragOverColumn.value = null
+}
+
+function onDragOver(columnId: string, event: DragEvent) {
+  event.preventDefault()
+  event.dataTransfer!.dropEffect = 'move'
+  dragOverColumn.value = columnId
+}
+
+async function onDropOnSprint(column: PlanningColumn, event: DragEvent) {
+  event.preventDefault()
+  const storyId = event.dataTransfer?.getData('text/plain') || dragStoryId.value
+  onDragEnd()
+  if (!storyId || column.kind !== 'sprint') return
+  error.value = ''
+  try {
+    await $fetch(`/api/stories/${storyId}`, { method: 'PUT', body: { sprintId: column.id } })
+    await refreshPlanningBoard()
+  }
+  catch (err) {
+    error.value = errorMessage(err)
+  }
+}
+
+function openStory(story: BoardStory) {
+  navigateTo(`/stories/${story.id}`)
 }
 </script>
 
@@ -68,6 +111,42 @@ async function removeSprint(sprint: Sprint) {
     </div>
 
     <p v-if="error" class="error-message" role="alert">{{ error }}</p>
+
+    <h2>Planning board</h2>
+    <p class="muted">Drag stories from the backlog onto a sprint to assign them. Only sprints that have not started yet are shown.</p>
+    <div class="board">
+      <div
+        v-for="column in planningBoard?.columns ?? []"
+        :key="column.id"
+        class="board-column"
+        :class="{ 'board-column--over': dragOverColumn === column.id }"
+        @dragover="onDragOver(column.id, $event)"
+        @dragleave="dragOverColumn === column.id && (dragOverColumn = null)"
+        @drop="onDropOnSprint(column, $event)"
+      >
+        <div class="board-column-header">
+          <span v-if="column.kind === 'backlog'" class="badge status--backlog">{{ column.label }}</span>
+          <span v-else class="badge status--todo">
+            {{ column.label }}
+            <template v-if="column.sprint"> · {{ column.sprint.startDate }} → {{ column.sprint.endDate }}</template>
+          </span>
+          <span class="muted board-count">{{ column.stories.length }}</span>
+        </div>
+        <div class="board-column-body">
+          <StoryBoardCard
+            v-for="story in column.stories"
+            :key="story.id"
+            :story="story"
+            :class="{ 'kanban-card--dragging': dragStoryId === story.id }"
+            :draggable="column.kind === 'backlog'"
+            @dragstart="onDragStart(story, $event)"
+            @dragend="onDragEnd"
+            @open="openStory"
+          />
+          <p v-if="!column.stories.length" class="muted board-empty">No stories</p>
+        </div>
+      </div>
+    </div>
 
     <h2>New sprint</h2>
     <form class="card form-grid" @submit.prevent="addSprint">
