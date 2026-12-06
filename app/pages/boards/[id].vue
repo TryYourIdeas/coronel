@@ -1,39 +1,32 @@
 <script setup lang="ts">
 import type { BoardStory, ProductBoard, Sprint, Status } from '~~/shared/types'
+import { BOARD_STATUSES, boardStories } from '~~/shared/boards'
 
 const productId = useRoute().params.id as string
 
 const { data: board, refresh } = await useFetch<ProductBoard>(`/api/boards/${productId}`)
 const { data: sprints } = await useFetch<Sprint[]>('/api/sprints')
 
-// '' = all stories, 'unscheduled' = no sprint, otherwise a sprint id.
+// '' = every sprint-assigned story, otherwise a sprint id. Unassigned
+// stories are planned on the /sprints board, so they never appear here.
 const sprintFilter = ref('')
 
 const visibleStories = computed(() => {
-  const stories = board.value?.stories ?? []
+  const stories = boardStories(board.value?.stories ?? [])
   if (sprintFilter.value === '') return stories
-  if (sprintFilter.value === 'unscheduled') return stories.filter(story => !story.sprintId)
   return stories.filter(story => story.sprintId === sprintFilter.value)
 })
 
 const columns = computed(() =>
-  STATUSES.map(status => ({
-    ...status,
-    stories: visibleStories.value.filter(story => story.status === status.value),
+  BOARD_STATUSES.map(value => ({
+    value,
+    label: statusLabel(value),
+    stories: visibleStories.value.filter(story => story.status === value),
   })),
 )
 
 const dragStoryId = ref<string | null>(null)
 const dragOverColumn = ref<Status | null>(null)
-
-function shortId(id: string): string {
-  return id.slice(0, 8)
-}
-
-function progressPercent(story: BoardStory): number {
-  if (!story.taskTotal) return 0
-  return Math.round((story.taskDone / story.taskTotal) * 100)
-}
 
 function onDragStart(story: BoardStory, event: DragEvent) {
   dragStoryId.value = story.id
@@ -83,11 +76,10 @@ function openStory(story: BoardStory) {
       <label class="sprint-filter">
         <span class="muted">Sprint</span>
         <select v-model="sprintFilter">
-          <option value="">All stories</option>
+          <option value="">All sprints</option>
           <option v-for="sprint in sprints ?? []" :key="sprint.id" :value="sprint.id">
             {{ sprint.goal }} ({{ sprint.startDate }} → {{ sprint.endDate }}){{ sprint.active ? ' · ACTIVE' : '' }}
           </option>
-          <option value="unscheduled">Unscheduled</option>
         </select>
       </label>
       <NuxtLink :to="`/products/${productId}`" class="button-link secondary">Back to product</NuxtLink>
@@ -108,38 +100,16 @@ function openStory(story: BoardStory) {
           <span class="muted board-count">{{ column.stories.length }}</span>
         </div>
         <div class="board-column-body">
-          <div
+          <StoryBoardCard
             v-for="story in column.stories"
             :key="story.id"
-            class="kanban-card"
+            :story="story"
             :class="{ 'kanban-card--dragging': dragStoryId === story.id }"
             draggable="true"
-            role="button"
-            tabindex="0"
             @dragstart="onDragStart(story, $event)"
             @dragend="onDragEnd"
-            @click="openStory(story)"
-            @keydown.enter="openStory(story)"
-          >
-            <div class="kanban-card-header">
-              <NuxtLink
-                :to="`/epics/${story.epicId}`"
-                class="ep-tag"
-                :title="`Epic: ${story.epicTitle} (${story.epicId})`"
-                @click.stop
-              >EP: {{ shortId(story.epicId) }}</NuxtLink>
-            </div>
-            <div class="kanban-card-title">{{ story.title }}</div>
-            <div class="kanban-card-id" :title="story.id">#{{ shortId(story.id) }}</div>
-            <div class="kanban-card-footer">
-              <div class="progress-bar" role="progressbar" :aria-valuenow="progressPercent(story)" aria-valuemin="0" aria-valuemax="100">
-                <div class="progress-fill" :style="{ width: `${progressPercent(story)}%` }" />
-              </div>
-              <span class="muted progress-label" :title="`${story.taskDone} of ${story.taskTotal} task(s) done or cancelled`">
-                {{ progressPercent(story) }}%<template v-if="story.taskTotal"> ({{ story.taskDone }}/{{ story.taskTotal }})</template>
-              </span>
-            </div>
-          </div>
+            @open="openStory"
+          />
           <p v-if="!column.stories.length" class="muted board-empty">No stories</p>
         </div>
       </div>

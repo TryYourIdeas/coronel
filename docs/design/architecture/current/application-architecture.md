@@ -66,11 +66,11 @@ Server-rendered/hydrated Vue 3 UI for the product owner.
 | --- | --- | --- |
 | Pages — overview | `pages/index.vue`, `pages/tree.vue` | Product listing/entry; full hierarchy tree navigation (`TreeItem.vue` renders recursively) |
 | Pages — structure | `pages/products/[id].vue`, `pages/applications/[id].vue`, `pages/modules/[id].vue` | Inspect and edit one structural entity and its children |
-| Pages — work | `pages/epics/[id].vue`, `pages/stories/[id].vue`, `pages/tasks/[id].vue`, `pages/boards/[id].vue` | Inspect/edit epics, stories and tasks; task detail page (status, description, comments) linked from the story page; product board view (epics + stories with task done/total counts, sprint filter) |
-| Pages — sprints | `pages/sprints/index.vue`, `pages/sprints/[id].vue` | Sprint list (goal, derived dates, duration, active badge) with create form, activate/deactivate and delete; detail page edits the sprint and manages its stories (add unassigned / remove). Shared date/duration helpers in `shared/sprints.ts`; the story page carries a Sprint select that moves a story by unassign-then-assign |
+| Pages — work | `pages/epics/[id].vue`, `pages/stories/[id].vue`, `pages/tasks/[id].vue`, `pages/boards/[id].vue` | Inspect/edit epics, stories and tasks; task detail page (status, description, comments) linked from the story page; product board view (epics + stories with task done/total counts, sprint filter) showing only sprint-assigned stories — no backlog column |
+| Pages — sprints | `pages/sprints/index.vue`, `pages/sprints/[id].vue` | Sprint list (goal, derived dates, duration, active badge) with create form, activate/deactivate and delete, plus a planning board: backlog column (unassigned `backlog` stories) and one column per not-yet-started sprint, with drag-and-drop assignment; detail page edits the sprint and manages its stories (add unassigned / remove). Shared date/duration helpers in `shared/sprints.ts`, board logic in `shared/boards.ts`; the story page carries a Sprint select that moves a story by unassign-then-assign |
 | Pages — traces | `pages/traces/index.vue`, `pages/traces/[id].vue` | Trace review: newest-first list with initial message/agent/status/total tokens; detail page rendering the full ordered message sequence with color-coded kinds (incl. reasoning), per-message usage badges, aggregated totals, and expandable payloads (helpers in `app/utils/traces.ts`) |
 | Pages — agents | `pages/agents/index.vue`, `pages/agents/new.vue`, `pages/agents/[id].vue`, `components/AgentForm.vue` | Agents area: card grid of built-in and AFM agents (avatar, name, version, truncated description with fallback), live case-insensitive search, loading/empty/error-with-retry states, Add/Import/Edit/Export actions; the editor form offers structured fields plus a raw AFM tab with shared client/server validation, dirty-form navigation guard, and save-error recovery that keeps input |
-| Shared components | `StatusBadge.vue`, `StatusSelect.vue`, `CommentsSection.vue` | Consistent status display and lifecycle transitions; reusable comment thread (list + add form) embedded in the epic, story and task pages |
+| Shared components | `StatusBadge.vue`, `StatusSelect.vue`, `CommentsSection.vue`, `StoryBoardCard.vue` | Consistent status display and lifecycle transitions; reusable comment thread (list + add form) embedded in the epic, story and task pages; shared kanban card (epic tag, title, short id, task progress bar) used by the story board and the sprint planning board |
 | AI panel | `AiChatPanel.vue` + `composables/useAiContext.ts` | Per-page chat with the embedded assistant; the composable captures live page context (entity on screen, its children, and visible form states) and sends it with each message |
 | Constants | `utils/constants.ts` | Shared enums/labels (statuses, document types) |
 
@@ -83,6 +83,7 @@ the Nitro REST API.
 | --- | --- | --- |
 | Generic collection CRUD | `[collection]/index.get.ts`, `index.post.ts`, `[id].get.ts`, `[id].put.ts`, `[id].delete.ts` | One handler set serving all ten collections; collection name validated against the store's catalog; GET list supports equality filters via query params |
 | Boards | `boards/[id].get.ts` | Derived read model: product + epics + stories enriched with `epicTitle`, `taskTotal`, `taskDone`; sprint filtering happens client-side on the board page |
+| Planning board | `planning-board.get.ts` | Derived read model for the sprint planning board: `shared/boards.ts` assembles a backlog column (unassigned `backlog` stories) plus one column per upcoming sprint (`startDate` in the future, date order), stories enriched as in the board API |
 | Traces | `traces/index.post.ts`, `index.get.ts`, `[id].get.ts`, `[id].patch.ts`, `[id]/messages.post.ts` | Trace ingestion (create run, append message with optional usage, finish with optional token totals) and review reads (list newest-first with initial message and total tokens, detail with ordered messages); backed by `tracedb.ts` (PostgreSQL) |
 | Agents | `agents/index.get.ts`, `index.post.ts`, `import.post.ts`, `[id].get.ts`, `[id].put.ts` + `server/utils/agents.ts` | Lists every agent in the system for the Agents area — all AFM definitions scanned from `agent/agents/` (shared parser `shared/afm.ts`, form model/validator `shared/afm-form.ts`; the built-in registry is currently empty — event agent and UI chat ship as AFM files too); bounded by `limit`. Create/update/import write AFM files through the same shared validation (field-level 400s, 409 on duplicates, renames move the file) |
 | AI chat | `ai/chat.post.ts` | Conversational endpoint driving an Anthropic tool-use loop (max 8 steps) over the page context; executes `update_entity`, `create_epic`, `create_story`, `create_task`, `fill_form` and returns the reply plus applied `dataChanges`/`formUpdates`. Available on product (epics list), epic, and story pages |
@@ -166,7 +167,7 @@ rules, loop safety).
 | Interface | Style | Consumers → Provider | Notes |
 | --- | --- | --- | --- |
 | Planning REST API | HTTP/JSON, generic CRUD per collection | Frontend → Nitro; MCP server → Nitro | No auth; no pagination; equality filters only |
-| Board API | HTTP/JSON, derived read model | Frontend → Nitro | `GET /api/boards/{productId}` |
+| Board API | HTTP/JSON, derived read model | Frontend → Nitro | `GET /api/boards/{productId}`, `GET /api/planning-board` |
 | AI chat API | HTTP/JSON, conversation + page context in, reply + actions out | `AiChatPanel` → Nitro → Anthropic | Tool loop capped at 8 steps; 503 when AI env vars absent |
 | MCP protocol | JSON-RPC over stdio | External AI client / event agent → MCP server | 19 tools; zod-validated arguments; requests to the API carry `x-planner-source: agent` |
 | Planning event stream | MQTT (Mosquitto), topic `planner/events/{collection}/{action}` | Nitro store → event agent | QoS 1, fire-and-forget; payload carries `source` for loop protection; deletes not published |
@@ -188,7 +189,7 @@ rules, loop safety).
 | C9 Hierarchy navigation | `tree.vue` + `TreeItem.vue` |
 | C12 Event-driven autonomous planning | `events.ts` publisher, Mosquitto, `agent/` (loop, MCP client, skills, subagents) |
 | C15 Comments on planning items | `CommentsSection.vue`, task page, generic CRUD for `comments`, store cascade + entityType validation, MCP `read_comments`/`add_comment` |
-| C16 Sprint planning | Sprints pages, generic CRUD for `sprints`, store invariants (derived end date, single-active, one-sprint-per-story), story page sprint select, board sprint filter |
+| C16 Sprint planning | Sprints pages (incl. planning board with drag-and-drop assignment), generic CRUD for `sprints`, `planning-board.get.ts` + `shared/boards.ts`, store invariants (derived end date, single-active, one-sprint-per-story), story page sprint select, board sprint filter |
 
 ## 6. Key Design Decisions
 
