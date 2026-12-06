@@ -1,14 +1,25 @@
 <script setup lang="ts">
-import type { BoardStory, ProductBoard, Status } from '~~/shared/types'
+import type { BoardStory, ProductBoard, Sprint, Status } from '~~/shared/types'
 
 const productId = useRoute().params.id as string
 
 const { data: board, refresh } = await useFetch<ProductBoard>(`/api/boards/${productId}`)
+const { data: sprints } = await useFetch<Sprint[]>('/api/sprints')
+
+// '' = all stories, 'unscheduled' = no sprint, otherwise a sprint id.
+const sprintFilter = ref('')
+
+const visibleStories = computed(() => {
+  const stories = board.value?.stories ?? []
+  if (sprintFilter.value === '') return stories
+  if (sprintFilter.value === 'unscheduled') return stories.filter(story => !story.sprintId)
+  return stories.filter(story => story.sprintId === sprintFilter.value)
+})
 
 const columns = computed(() =>
   STATUSES.map(status => ({
     ...status,
-    stories: (board.value?.stories ?? []).filter(story => story.status === status.value),
+    stories: visibleStories.value.filter(story => story.status === status.value),
   })),
 )
 
@@ -69,6 +80,16 @@ function openStory(story: BoardStory) {
 
     <div class="page-header">
       <h1>Story board</h1>
+      <label class="sprint-filter">
+        <span class="muted">Sprint</span>
+        <select v-model="sprintFilter">
+          <option value="">All stories</option>
+          <option v-for="sprint in sprints ?? []" :key="sprint.id" :value="sprint.id">
+            {{ sprint.goal }} ({{ sprint.startDate }} → {{ sprint.endDate }}){{ sprint.active ? ' · ACTIVE' : '' }}
+          </option>
+          <option value="unscheduled">Unscheduled</option>
+        </select>
+      </label>
       <NuxtLink :to="`/products/${productId}`" class="button-link secondary">Back to product</NuxtLink>
     </div>
 

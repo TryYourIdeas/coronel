@@ -25,7 +25,7 @@ source code are addressed in `technology-architecture.md`.
 
 ### 3.1 Entity catalog
 
-Nine collections, grouped into four domains:
+Ten collections, grouped into four domains:
 
 **Structural decomposition** (how a product's codebase is organized):
 
@@ -41,8 +41,9 @@ Nine collections, grouped into four domains:
 | Entity | Key attributes | Relationships |
 | --- | --- | --- |
 | Epic | productId, title, description, status | child of Product; parent of Story |
-| Story | epicId, title, description, status, applicationId?, moduleId?, componentId?, documentIds[] | child of Epic; parent of Task; optional refs to structure and Documents |
+| Story | epicId, title, description, status, applicationId?, moduleId?, componentId?, documentIds[], sprintId? | child of Epic; parent of Task; optional refs to structure, Documents and Sprint |
 | Task | storyId, title, description, status | child of Story |
+| Sprint | goal, startDate (`YYYY-MM-DD`), duration (`one_day` \| `one_week` \| `two_weeks` \| `three_weeks` \| `one_month`), endDate (derived, inclusive), active (boolean) | global (not product-scoped); referenced by Story.sprintId; at most one sprint active at a time |
 
 **Collaboration**:
 
@@ -64,6 +65,7 @@ Product ─┬─ Application ─── Module ─── Component
          └─ Document ←····· (Story.documentIds, N:N)
 
 Story ·····→ Application / Module / Component   (optional, nullable refs)
+Story ·····→ Sprint                             (at most one; pruned when the sprint is deleted)
 Comment ·····→ Epic | Story | Task              (polymorphic; cascades on delete of the commented entity)
 ```
 
@@ -138,9 +140,12 @@ single writer.
 
 Enforced today:
 
-- Required fields per collection (`name`/`title` plus the parent id; for comments: entityType, entityId, author, text).
+- Required fields per collection (`name`/`title` plus the parent id; for comments: entityType, entityId, author, text; for sprints: goal, startDate, duration).
 - Status values restricted to the lifecycle enum.
 - Comment `entityType` restricted to `epic | story | task`.
+- Sprint `duration` restricted to the five-value enum; `startDate` must be a real `YYYY-MM-DD` calendar date; `active` must be boolean; `endDate` is server-derived and never client-writable.
+- **Single active sprint**: activating a sprint (create or update) while another is active is rejected with 409.
+- **At most one sprint per story**: reassigning a story directly from one sprint to another is rejected with 409; it must be unassigned first. Deleting a sprint prunes `Story.sprintId` (the one reference that *is* cleaned up, since a dangling sprint id would corrupt board filters).
 - `documentIds` must be an array.
 - Cascade deletion prevents orphaned ownership chains.
 - Corrupt data file fails the request loudly instead of resetting the DB.

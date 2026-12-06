@@ -211,6 +211,155 @@ describe('comments collection', () => {
   })
 })
 
+describe('sprints collection', () => {
+  it('creates a sprint with derived endDate and inactive default', () => {
+    const sprint = store.createItem('sprints', {
+      goal: 'Ship comments',
+      startDate: '2026-03-02',
+      duration: 'one_week',
+    })
+
+    expect(sprint.id).toBeTruthy()
+    expect(sprint.createdAt).toBeTruthy()
+    expect(sprint.endDate).toBe('2026-03-08')
+    expect(sprint.active).toBe(false)
+  })
+
+  it('ignores a client-sent endDate', () => {
+    const sprint = store.createItem('sprints', {
+      goal: 'G',
+      startDate: '2026-03-02',
+      duration: 'one_day',
+      endDate: '2030-01-01',
+    })
+    expect(sprint.endDate).toBe('2026-03-02')
+  })
+
+  it.each([
+    ['one_day', '2026-03-01'],
+    ['one_week', '2026-03-07'],
+    ['two_weeks', '2026-03-14'],
+    ['three_weeks', '2026-03-21'],
+    ['one_month', '2026-03-31'],
+  ])('derives the endDate for %s', (duration, expected) => {
+    const sprint = store.createItem('sprints', { goal: 'G', startDate: '2026-03-01', duration })
+    expect(sprint.endDate).toBe(expected)
+  })
+
+  it('recomputes endDate when startDate or duration changes', () => {
+    const sprint = store.createItem('sprints', { goal: 'G', startDate: '2026-03-01', duration: 'one_week' })
+    expect(sprint.endDate).toBe('2026-03-07')
+
+    expect(store.updateItem('sprints', sprint.id, { duration: 'two_weeks' })!.endDate).toBe('2026-03-14')
+    expect(store.updateItem('sprints', sprint.id, { startDate: '2026-04-01' })!.endDate).toBe('2026-04-14')
+    expect(store.updateItem('sprints', sprint.id, { goal: 'Renamed' })!.endDate).toBe('2026-04-14')
+  })
+
+  it('rejects each missing required field with 400', () => {
+    const base = { goal: 'G', startDate: '2026-03-01', duration: 'one_week' }
+    for (const field of ['goal', 'startDate', 'duration'] as const) {
+      const data = { ...base }
+      delete data[field]
+      expectHttpError(() => store.createItem('sprints', data), 400)
+    }
+  })
+
+  it('rejects an unknown duration with 400', () => {
+    expectHttpError(
+      () => store.createItem('sprints', { goal: 'G', startDate: '2026-03-01', duration: 'six_weeks' }),
+      400,
+    )
+    const sprint = store.createItem('sprints', { goal: 'G', startDate: '2026-03-01', duration: 'one_week' })
+    expectHttpError(() => store.updateItem('sprints', sprint.id, { duration: 'nope' }), 400)
+  })
+
+  it('rejects an invalid startDate with 400', () => {
+    expectHttpError(
+      () => store.createItem('sprints', { goal: 'G', startDate: 'March 1st', duration: 'one_week' }),
+      400,
+    )
+    const sprint = store.createItem('sprints', { goal: 'G', startDate: '2026-03-01', duration: 'one_week' })
+    expectHttpError(() => store.updateItem('sprints', sprint.id, { startDate: '2026-02-30' }), 400)
+  })
+
+  it('rejects a non-boolean active with 400', () => {
+    expectHttpError(
+      () => store.createItem('sprints', { goal: 'G', startDate: '2026-03-01', duration: 'one_week', active: 'yes' }),
+      400,
+    )
+  })
+
+  it('enforces a single active sprint on activation and creation', () => {
+    const first = store.createItem('sprints', { goal: 'First', startDate: '2026-03-01', duration: 'one_week', active: true })
+    const second = store.createItem('sprints', { goal: 'Second', startDate: '2026-03-08', duration: 'one_week' })
+
+    expectHttpError(() => store.updateItem('sprints', second.id, { active: true }), 409)
+    expectHttpError(
+      () => store.createItem('sprints', { goal: 'Third', startDate: '2026-03-15', duration: 'one_week', active: true }),
+      409,
+    )
+
+    // Re-affirming the already-active sprint is fine.
+    expect(store.updateItem('sprints', first.id, { active: true })!.active).toBe(true)
+
+    // After deactivating, another sprint can take over.
+    expect(store.updateItem('sprints', first.id, { active: false })!.active).toBe(false)
+    expect(store.updateItem('sprints', second.id, { active: true })!.active).toBe(true)
+  })
+})
+
+describe('story sprint assignment', () => {
+  function makeSprint(goal: string) {
+    return store.createItem('sprints', { goal, startDate: '2026-03-01', duration: 'one_week' })
+  }
+
+  it('defaults story sprintId to null and accepts it on create', () => {
+    const plain = store.createItem('stories', { epicId: 'e1', title: 'S' })
+    expect(plain.sprintId).toBeNull()
+
+    const sprint = makeSprint('Sprint A')
+    const assigned = store.createItem('stories', { epicId: 'e1', title: 'S2', sprintId: sprint.id })
+    expect(assigned.sprintId).toBe(sprint.id)
+  })
+
+  it('assigns and unassigns a sprint', () => {
+    const sprint = makeSprint('Sprint A')
+    const story = store.createItem('stories', { epicId: 'e1', title: 'S' })
+
+    expect(store.updateItem('stories', story.id, { sprintId: sprint.id })!.sprintId).toBe(sprint.id)
+    expect(store.updateItem('stories', story.id, { sprintId: null })!.sprintId).toBeNull()
+  })
+
+  it('rejects moving a story directly to a second sprint with 409', () => {
+    const a = makeSprint('Sprint A')
+    const b = makeSprint('Sprint B')
+    const story = store.createItem('stories', { epicId: 'e1', title: 'S', sprintId: a.id })
+
+    expectHttpError(() => store.updateItem('stories', story.id, { sprintId: b.id }), 409)
+    expect(store.getItem('stories', story.id)!.sprintId).toBe(a.id)
+
+    // Unassign first, then the move succeeds.
+    store.updateItem('stories', story.id, { sprintId: null })
+    expect(store.updateItem('stories', story.id, { sprintId: b.id })!.sprintId).toBe(b.id)
+  })
+
+  it('allows a no-op re-assignment of the same sprint', () => {
+    const a = makeSprint('Sprint A')
+    const story = store.createItem('stories', { epicId: 'e1', title: 'S', sprintId: a.id })
+    expect(store.updateItem('stories', story.id, { sprintId: a.id })!.sprintId).toBe(a.id)
+  })
+
+  it('clears story sprintIds when the sprint is deleted', () => {
+    const a = makeSprint('Sprint A')
+    const s1 = store.createItem('stories', { epicId: 'e1', title: 'S1', sprintId: a.id })
+    const s2 = store.createItem('stories', { epicId: 'e1', title: 'S2' })
+
+    expect(store.deleteItem('sprints', a.id)).toBe(true)
+    expect(store.getItem('stories', s1.id)!.sprintId).toBeNull()
+    expect(store.getItem('stories', s2.id)!.sprintId).toBeNull()
+  })
+})
+
 describe('listItems', () => {
   it('filters by exact field match', () => {
     store.createItem('stories', { epicId: 'e1', title: 'S1' })

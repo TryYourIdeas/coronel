@@ -1,3 +1,7 @@
+import type { SprintDuration } from './sprints'
+
+export type { SprintDuration } from './sprints'
+
 export type Status = 'backlog' | 'todo' | 'in_progress' | 'finished' | 'done' | 'cancelled'
 
 export type DocumentType = 'specification' | 'design' | 'plan' | 'other'
@@ -57,6 +61,17 @@ export interface Story {
   moduleId?: string | null
   componentId?: string | null
   documentIds: string[]
+  sprintId?: string | null
+}
+
+export interface Sprint {
+  id: string
+  goal: string
+  startDate: string
+  duration: SprintDuration
+  endDate: string
+  active: boolean
+  createdAt: string
 }
 
 export interface Task {

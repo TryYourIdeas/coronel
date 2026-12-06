@@ -6,6 +6,7 @@ import type {
   DocumentRecord,
   Epic,
   Product,
+  Sprint,
   Story,
   Task,
 } from '~~/shared/types'
@@ -45,6 +46,7 @@ const { data: documents } = await useAsyncData(
   () => (product.value ? $fetch<DocumentRecord[]>('/api/documents', { query: { productId: product.value.id } }) : null),
   { watch: [product] },
 )
+const { data: sprints } = await useFetch<Sprint[]>('/api/sprints')
 
 const detailForm = reactive({ title: '', description: '' })
 watchEffect(() => {
@@ -81,6 +83,29 @@ function onModuleChange(event: Event) {
 function onComponentChange(event: Event) {
   const value = (event.target as HTMLSelectElement).value || null
   patchStory({ componentId: value })
+}
+
+const sprintError = ref('')
+
+async function onSprintChange(event: Event) {
+  const value = (event.target as HTMLSelectElement).value || null
+  const current = story.value?.sprintId ?? null
+  sprintError.value = ''
+  try {
+    // The API rejects a direct move between sprints; unassign first so the
+    // story is never in two sprints and the single-sprint rule stays enforced
+    // server-side.
+    if (current && value && current !== value) {
+      await $fetch(`/api/stories/${storyId}`, { method: 'PUT', body: { sprintId: null } })
+    }
+    await $fetch(`/api/stories/${storyId}`, { method: 'PUT', body: { sprintId: value } })
+  }
+  catch (err: any) {
+    sprintError.value = err?.data?.statusMessage ?? err?.message ?? 'Failed to change sprint'
+  }
+  finally {
+    await refreshStory()
+  }
 }
 
 async function toggleDocument(docId: string) {
@@ -193,7 +218,17 @@ async function removeTask(id: string) {
           <option v-for="component in components ?? []" :key="component.id" :value="component.id">{{ component.name }}</option>
         </select>
       </label>
+      <label>
+        Sprint
+        <select :value="story.sprintId ?? ''" @change="onSprintChange">
+          <option value="">— Backlog (no sprint) —</option>
+          <option v-for="sprint in sprints ?? []" :key="sprint.id" :value="sprint.id">
+            {{ sprint.goal }} ({{ sprint.startDate }} → {{ sprint.endDate }}){{ sprint.active ? ' · active' : '' }}
+          </option>
+        </select>
+      </label>
     </div>
+    <p v-if="sprintError" class="error-message" role="alert">{{ sprintError }}</p>
 
     <h2>Attachments</h2>
     <div class="card">

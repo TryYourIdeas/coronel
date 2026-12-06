@@ -943,6 +943,22 @@ button.secondary {
   font-size: 0.85rem;
 }
 
+.error-message {
+  background: #ffebe6;
+  color: #bf2600;
+  border-radius: var(--radius);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+  margin-bottom: 1rem;
+}
+
+.sprint-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+}
+
 .agent-form-tabs {
   margin-bottom: 0.75rem;
 }
