@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 // Explicit (not Nitro auto-import) so the store stays importable from unit tests.
 import { publishEvent } from './events'
 import { SPRINT_DURATIONS, deriveEndDate, isValidSprintDate } from '../../shared/sprints'
+import { validateDescription } from '../../shared/validation'
 
 export const COLLECTIONS = [
   'products',
@@ -222,6 +223,10 @@ function pick(collection: Collection, data: Item): Item {
   }
   if (out.status !== undefined && out.status !== null && !STATUSES.includes(out.status)) {
     throw createError({ statusCode: 400, statusMessage: `Invalid status: ${out.status}` })
+  }
+  const descriptionProblem = validateDescription(out.description)
+  if (descriptionProblem) {
+    throw createError({ statusCode: 400, statusMessage: descriptionProblem })
   }
   if (out.documentIds !== undefined && !Array.isArray(out.documentIds)) {
     throw createError({ statusCode: 400, statusMessage: 'documentIds must be an array' })

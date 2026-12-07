@@ -92,10 +92,12 @@ the Nitro REST API.
 
 The data access layer and single writer (see `data-architecture.md`). Exposes
 `listItems`, `getItem`, `createItem`, `updateItem`, `deleteItem` with
-field allow-lists, required-field validation, status validation, UUID/timestamp
-assignment, and cascade deletion. Sprint invariants live here too: derived
-`endDate`, single-active rejection (409), and the story at-most-one-sprint
-rule (409 on direct moves). All API handlers and the AI util go through it.
+field allow-lists, required-field validation, status validation, description
+length validation (`shared/validation.ts`, shared with the editors so client and
+server cannot drift), UUID/timestamp assignment, and cascade deletion. Sprint
+invariants live here too: derived `endDate`, single-active rejection (409), and
+the story at-most-one-sprint rule (409 on direct moves). All API handlers and the
+AI util go through it.
 
 ### 3.4 AI util (`server/utils/ai.ts` + `server/utils/ai-chat-prompt.ts`)
 
