@@ -19,9 +19,12 @@ export function progressPercent(story: { taskDone: number, taskTotal: number }):
   return Math.round((story.taskDone / story.taskTotal) * 100)
 }
 
-export function upcomingSprints(sprints: Sprint[], today: string): Sprint[] {
+// Sprints that can still receive work: the explicitly active one, plus any
+// whose date window has not closed yet (running today or not started).
+// A sprint that ended before today and is not active is finished and drops off.
+export function planningBoardSprints(sprints: Sprint[], today: string): Sprint[] {
   return sprints
-    .filter(sprint => sprint.startDate > today)
+    .filter(sprint => sprint.active || sprint.endDate >= today)
     .sort((a, b) => a.startDate.localeCompare(b.startDate))
 }
 
@@ -61,7 +64,7 @@ export function planningBoardColumns(stories: BoardStory[], sprints: Sprint[], t
     label: 'Backlog',
     stories: stories.filter(story => !story.sprintId && story.status === 'backlog'),
   }]
-  for (const sprint of upcomingSprints(sprints, today)) {
+  for (const sprint of planningBoardSprints(sprints, today)) {
     columns.push({
       kind: 'sprint',
       id: sprint.id,

@@ -113,7 +113,7 @@ function openStory(story: BoardStory) {
     <p v-if="error" class="error-message" role="alert">{{ error }}</p>
 
     <h2>Planning board</h2>
-    <p class="muted">Drag stories from the backlog onto a sprint to assign them. Only sprints that have not started yet are shown.</p>
+    <p class="muted">Drag stories from the backlog onto a sprint to assign them. The active sprint and every sprint that has not finished yet are shown.</p>
     <div class="board">
       <div
         v-for="column in planningBoard?.columns ?? []"
