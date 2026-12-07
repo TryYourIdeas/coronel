@@ -25,4 +25,4 @@ commit messages must begin with:
 - config: if they only add or change configuration files
 - docs: if they only create or update documentation
 Never commit changes to main
-Never merge into main
+Only merge into main when requested by the operator

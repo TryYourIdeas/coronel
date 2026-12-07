@@ -49,7 +49,7 @@ the tool boundaries noted above.
 | --- | --- | --- |
 | C1 Product portfolio management | Define products and their descriptions; list and inspect them. | Operational (products cannot be created via MCP) |
 | C2 Structural decomposition | Model a product as applications, applications as modules, modules as components. | Operational |
-| C3 Work decomposition | Model a product's work as epics, epics as stories, stories as tasks. | Operational |
+| C3 Work decomposition | Model a product's work as epics, epics as stories, stories as tasks. Epic scope stays editable after creation: the description can be revised in place, with the change bounded by a length limit and stamped with a new update time. | Operational |
 | C4 Work status management | Move epics, stories, and tasks through the status lifecycle. | Operational |
 | C5 Progress visualization | Product board view aggregating epics and stories with task completion counts. | Operational |
 | C6 Document management | Attach specification/design/plan/other documents to products and link them to stories. | Data model present; minimal workflow |

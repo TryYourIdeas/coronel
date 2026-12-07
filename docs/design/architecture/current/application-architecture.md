@@ -66,7 +66,7 @@ Server-rendered/hydrated Vue 3 UI for the product owner.
 | --- | --- | --- |
 | Pages — overview | `pages/index.vue`, `pages/tree.vue` | Product listing/entry; full hierarchy tree navigation (`TreeItem.vue` renders recursively) |
 | Pages — structure | `pages/products/[id].vue`, `pages/applications/[id].vue`, `pages/modules/[id].vue` | Inspect and edit one structural entity and its children |
-| Pages — work | `pages/epics/[id].vue`, `pages/stories/[id].vue`, `pages/tasks/[id].vue`, `pages/boards/[id].vue` | Inspect/edit epics, stories and tasks; task detail page (status, description, comments) linked from the story page; product board view (epics + stories with task done/total counts, sprint filter) showing only sprint-assigned stories — no backlog column |
+| Pages — work | `pages/epics/[id].vue`, `pages/stories/[id].vue`, `pages/tasks/[id].vue`, `pages/boards/[id].vue` | Inspect/edit epics, stories and tasks; the epic page edits its description in place (Edit reveals a pre-filled textarea, Save persists through `PUT /api/epics/{id}`, Cancel discards, length limit from `shared/validation.ts` enforced on both sides); task detail page (status, description, comments) linked from the story page; product board view (epics + stories with task done/total counts, sprint filter) showing only sprint-assigned stories — no backlog column |
 | Pages — sprints | `pages/sprints/index.vue`, `pages/sprints/[id].vue` | Sprint list (goal, derived dates, duration, active badge) with create form, activate/deactivate and delete, plus a planning board: backlog column (unassigned `backlog` stories) and one column per not-yet-started sprint, with drag-and-drop assignment; detail page edits the sprint and manages its stories (add unassigned / remove). Shared date/duration helpers in `shared/sprints.ts`, board logic in `shared/boards.ts`; the story page carries a Sprint select that moves a story by unassign-then-assign |
 | Pages — traces | `pages/traces/index.vue`, `pages/traces/[id].vue` | Trace review: newest-first list with initial message/agent/status/total tokens; detail page rendering the full ordered message sequence with color-coded kinds (incl. reasoning), per-message usage badges, aggregated totals, and expandable payloads (helpers in `app/utils/traces.ts`) |
 | Pages — agents | `pages/agents/index.vue`, `pages/agents/new.vue`, `pages/agents/[id].vue`, `components/AgentForm.vue` | Agents area: card grid of built-in and AFM agents (avatar, name, version, truncated description with fallback), live case-insensitive search, loading/empty/error-with-retry states, Add/Import/Edit/Export actions; the editor form offers structured fields plus a raw AFM tab with shared client/server validation, dirty-form navigation guard, and save-error recovery that keeps input |
@@ -92,10 +92,12 @@ the Nitro REST API.
 
 The data access layer and single writer (see `data-architecture.md`). Exposes
 `listItems`, `getItem`, `createItem`, `updateItem`, `deleteItem` with
-field allow-lists, required-field validation, status validation, UUID/timestamp
-assignment, and cascade deletion. Sprint invariants live here too: derived
-`endDate`, single-active rejection (409), and the story at-most-one-sprint
-rule (409 on direct moves). All API handlers and the AI util go through it.
+field allow-lists, required-field validation, status validation, description
+length validation (`shared/validation.ts`, shared with the editors so client and
+server cannot drift), UUID/timestamp assignment, and cascade deletion. Sprint
+invariants live here too: derived `endDate`, single-active rejection (409), and
+the story at-most-one-sprint rule (409 on direct moves). All API handlers and the
+AI util go through it.
 
 ### 3.4 AI util (`server/utils/ai.ts` + `server/utils/ai-chat-prompt.ts`)
 
