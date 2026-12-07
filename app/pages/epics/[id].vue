@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Epic, Product, Story } from '~~/shared/types'
+import { DESCRIPTION_MAX_LENGTH, validateDescription } from '~~/shared/validation'
 
 const epicId = useRoute().params.id as string
 
@@ -12,6 +13,43 @@ const { data: product } = await useAsyncData(
 const { data: stories, refresh } = await useFetch<Story[]>('/api/stories', { query: { epicId } })
 
 const form = reactive({ title: '', description: '' })
+
+const editingDescription = ref(false)
+const descriptionDraft = ref('')
+const descriptionError = ref('')
+const overLimit = computed(() => descriptionDraft.value.length > DESCRIPTION_MAX_LENGTH)
+
+function editDescription() {
+  descriptionDraft.value = epic.value?.description ?? ''
+  descriptionError.value = ''
+  editingDescription.value = true
+}
+
+function cancelDescriptionEdit() {
+  editingDescription.value = false
+  descriptionDraft.value = ''
+  descriptionError.value = ''
+}
+
+async function saveDescription() {
+  const problem = validateDescription(descriptionDraft.value)
+  if (problem) {
+    descriptionError.value = problem
+    return
+  }
+  descriptionError.value = ''
+  try {
+    await $fetch(`/api/epics/${epicId}`, {
+      method: 'PUT',
+      body: { description: descriptionDraft.value.trim() },
+    })
+    editingDescription.value = false
+    await refreshEpic()
+  }
+  catch (err: any) {
+    descriptionError.value = err?.data?.statusMessage ?? err?.message ?? 'Failed to save the description'
+  }
+}
 
 const { setAiContext, clearAiContext } = useAiContext()
 const aiContextData = {
@@ -56,7 +94,34 @@ async function removeStory(id: string) {
       <h1>{{ epic.title }}</h1>
       <StatusSelect :status="epic.status" collection="epics" :id="epic.id" @updated="refreshEpic" />
     </div>
-    <p v-if="epic.description" class="muted">{{ epic.description }}</p>
+    <div class="card column-stack">
+      <template v-if="!editingDescription">
+        <p class="muted" data-testid="epic-description">{{ epic.description || 'No description yet.' }}</p>
+        <div class="section-actions">
+          <button type="button" class="secondary" data-testid="edit-description" @click="editDescription">
+            Edit description
+          </button>
+        </div>
+      </template>
+      <form v-else class="form-stack" @submit.prevent="saveDescription">
+        <label :class="{ 'field-error': overLimit }">
+          Description
+          <textarea v-model="descriptionDraft" data-testid="description-input" rows="10" />
+        </label>
+        <span :class="overLimit ? 'field-message' : 'muted'" data-testid="description-count">
+          {{ descriptionDraft.length }} / {{ DESCRIPTION_MAX_LENGTH }} characters
+        </span>
+        <p v-if="descriptionError" class="error-message" role="alert" data-testid="description-error">
+          {{ descriptionError }}
+        </p>
+        <div class="section-actions">
+          <button type="submit" data-testid="save-description">Save description</button>
+          <button type="button" class="secondary" data-testid="cancel-description" @click="cancelDescriptionEdit">
+            Cancel
+          </button>
+        </div>
+      </form>
+    </div>
 
     <h2>Stories</h2>
     <form class="card form-stack" @submit.prevent="addStory">

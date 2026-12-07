@@ -142,6 +142,7 @@ Enforced today:
 
 - Required fields per collection (`name`/`title` plus the parent id; for comments: entityType, entityId, author, text; for sprints: goal, startDate, duration).
 - Status values restricted to the lifecycle enum.
+- `description` limited to `DESCRIPTION_MAX_LENGTH` (5000) characters on every collection that has one; the bound lives in `shared/validation.ts` so the editors and the API reject the same input, and a rejected write leaves the stored record untouched.
 - Comment `entityType` restricted to `epic | story | task`.
 - Sprint `duration` restricted to the five-value enum; `startDate` must be a real `YYYY-MM-DD` calendar date; `active` must be boolean; `endDate` is server-derived and never client-writable.
 - **Single active sprint**: activating a sprint (create or update) while another is active is rejected with 409.

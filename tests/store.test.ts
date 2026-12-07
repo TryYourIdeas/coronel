@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { DESCRIPTION_MAX_LENGTH } from '../shared/validation'
 
 const publishEvent = vi.fn()
 vi.mock('../server/utils/events', () => ({
@@ -104,6 +105,76 @@ describe('updateItem', () => {
   it('rejects an invalid status with 400', () => {
     const task = store.createItem('tasks', { storyId: 's1', title: 'T' })
     expectHttpError(() => store.updateItem('tasks', task.id, { status: 'nope' }), 400)
+  })
+})
+
+describe('epic description editing', () => {
+  it('persists a changed description, stamps updatedAt and publishes the diff', async () => {
+    const epic = store.createItem('epics', { productId: 'p1', title: 'E', description: 'before' })
+    publishEvent.mockClear()
+    await new Promise(resolve => setTimeout(resolve, 5))
+
+    const updated = store.updateItem('epics', epic.id, { description: 'after' })
+
+    expect(updated!.description).toBe('after')
+    expect(store.getItem('epics', epic.id)!.description).toBe('after')
+    expect(JSON.parse(readFileSync(process.env.DATA_FILE!, 'utf8')).epics[0].description).toBe('after')
+    expect(typeof updated!.updatedAt).toBe('string')
+    expect(updated!.updatedAt > epic.createdAt).toBe(true)
+    expect(publishEvent).toHaveBeenCalledWith(
+      'epics',
+      'updated',
+      expect.objectContaining({ description: 'after' }),
+      { description: { from: 'before', to: 'after' } },
+    )
+  })
+
+  it('refreshes updatedAt on every successful save', async () => {
+    const epic = store.createItem('epics', { productId: 'p1', title: 'E', description: 'one' })
+    // updateItem returns the live record, so capture the stamps themselves.
+    const first = store.updateItem('epics', epic.id, { description: 'two' })!.updatedAt as string
+    await new Promise(resolve => setTimeout(resolve, 5))
+    const second = store.updateItem('epics', epic.id, { description: 'three' })!.updatedAt as string
+    expect(second > first).toBe(true)
+  })
+
+  it('accepts a description of exactly the maximum length', () => {
+    const epic = store.createItem('epics', {
+      productId: 'p1',
+      title: 'E',
+      description: 'a'.repeat(DESCRIPTION_MAX_LENGTH),
+    })
+    expect(epic.description).toHaveLength(DESCRIPTION_MAX_LENGTH)
+  })
+
+  it('rejects an over-long description on update with 400 and leaves the epic untouched', () => {
+    const epic = store.createItem('epics', { productId: 'p1', title: 'E', description: 'kept' })
+    publishEvent.mockClear()
+
+    expectHttpError(
+      () => store.updateItem('epics', epic.id, { description: 'a'.repeat(DESCRIPTION_MAX_LENGTH + 1) }),
+      400,
+    )
+
+    expect(store.getItem('epics', epic.id)!.description).toBe('kept')
+    expect(publishEvent).not.toHaveBeenCalled()
+  })
+
+  it('rejects an over-long description on create with 400', () => {
+    expectHttpError(
+      () => store.createItem('epics', { productId: 'p1', title: 'E', description: 'a'.repeat(DESCRIPTION_MAX_LENGTH + 1) }),
+      400,
+    )
+    expect(store.listItems('epics')).toHaveLength(0)
+  })
+
+  it('applies the same limit to other collections that carry a description', () => {
+    const story = store.createItem('stories', { epicId: 'e1', title: 'S', description: 'kept' })
+    expectHttpError(
+      () => store.updateItem('stories', story.id, { description: 'a'.repeat(DESCRIPTION_MAX_LENGTH + 1) }),
+      400,
+    )
+    expect(store.getItem('stories', story.id)!.description).toBe('kept')
   })
 })
 
