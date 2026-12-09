@@ -23,6 +23,15 @@ export function storyCountsByEpic(stories: { epicId?: string | null }[]): Record
   return counts
 }
 
+export function taskCountsByStory(tasks: { storyId?: string | null }[]): Record<string, number> {
+  const counts: Record<string, number> = {}
+  for (const task of tasks) {
+    if (!task.storyId) continue
+    counts[task.storyId] = (counts[task.storyId] ?? 0) + 1
+  }
+  return counts
+}
+
 export function progressPercent(story: { taskDone: number, taskTotal: number }): number {
   if (!story.taskTotal) return 0
   return Math.round((story.taskDone / story.taskTotal) * 100)

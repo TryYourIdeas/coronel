@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { Epic, Product, Story } from '~~/shared/types'
+import type { Epic, Product, Story, Task } from '~~/shared/types'
 import { DESCRIPTION_MAX_LENGTH, validateDescription } from '~~/shared/validation'
+import { taskCountsByStory } from '~~/shared/boards'
 
 const epicId = useRoute().params.id as string
 
@@ -11,7 +12,10 @@ const { data: product } = await useAsyncData(
   { watch: [epic] },
 )
 const { data: stories, refresh } = await useFetch<Story[]>('/api/stories', { query: { epicId } })
+const { data: allTasks } = await useFetch<Task[]>('/api/tasks')
 const storyCount = computed(() => (stories.value ?? []).length)
+const taskCounts = computed(() => taskCountsByStory(allTasks.value ?? []))
+const storyTaskCount = (storyId: string) => taskCounts.value[storyId] ?? 0
 
 const form = reactive({ title: '', description: '' })
 
@@ -147,6 +151,9 @@ async function removeStory(id: string) {
           <strong>{{ story.title }}</strong>
           <span v-if="story.description" class="muted">{{ story.description }}</span>
         </NuxtLink>
+        <span class="badge status--backlog" :title="`Tasks in this story: ${storyTaskCount(story.id)}`">
+          {{ storyTaskCount(story.id) }} {{ storyTaskCount(story.id) === 1 ? 'task' : 'tasks' }}
+        </span>
         <StatusSelect :status="story.status" collection="stories" :id="story.id" @updated="refresh" />
         <button class="danger" title="Delete story" @click="removeStory(story.id)">Delete</button>
       </li>

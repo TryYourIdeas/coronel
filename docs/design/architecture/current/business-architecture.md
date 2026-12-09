@@ -51,7 +51,7 @@ the tool boundaries noted above.
 | C2 Structural decomposition | Model a product as applications, applications as modules, modules as components. | Operational |
 | C3 Work decomposition | Model a product's work as epics, epics as stories, stories as tasks. Epic scope stays editable after creation: the description can be revised in place, with the change bounded by a length limit and stamped with a new update time. | Operational |
 | C4 Work status management | Move epics, stories, and tasks through the status lifecycle. | Operational |
-| C5 Progress visualization | Product board view aggregating epics and stories with task completion counts; epic lists (product page) and the epic header badge each epic with the number of User Stories it contains. | Operational |
+| C5 Progress visualization | Product board view aggregating epics and stories with task completion counts; epic lists (product page) and the epic header badge each epic with the number of User Stories it contains, while story lists, the story header and board cards badge each story with its Task count. | Operational |
 | C6 Document management | Attach specification/design/plan/other documents to products and link them to stories. | Data model present; minimal workflow |
 | C7 AI-assisted planning (conversational) | Chat endpoint that reasons over the current plan. | Operational |
 | C8 AI-assisted planning (agentic) | MCP server exposing 19 tools so external AI clients can query and mutate the plan (read/create/update/status for epics, stories, tasks; read for projects; read/add comments). | Operational |

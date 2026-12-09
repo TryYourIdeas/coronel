@@ -25,6 +25,9 @@ function shortId(id: string): string {
         :title="`Epic: ${story.epicTitle} (${story.epicId})`"
         @click.stop
       >EP: {{ shortId(story.epicId) }}</NuxtLink>
+      <span class="badge status--backlog" :title="`Tasks in this story: ${story.taskTotal}`">
+        {{ story.taskTotal }} {{ story.taskTotal === 1 ? 'task' : 'tasks' }}
+      </span>
     </div>
     <div class="kanban-card-title">{{ story.title }}</div>
     <div class="kanban-card-id" :title="story.id">#{{ shortId(story.id) }}</div>
