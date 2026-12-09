@@ -147,6 +147,7 @@ Enforced today:
 - Sprint `duration` restricted to the five-value enum; `startDate` must be a real `YYYY-MM-DD` calendar date; `active` must be boolean; `endDate` is server-derived and never client-writable.
 - **Single active sprint**: activating a sprint (create or update) while another is active is rejected with 409.
 - **At most one sprint per story**: reassigning a story directly from one sprint to another is rejected with 409; it must be unassigned first. Deleting a sprint prunes `Story.sprintId` (the one reference that *is* cleaned up, since a dangling sprint id would corrupt board filters).
+- **Ended sprints are closed to new stories**: assigning a story to a sprint whose `endDate` is before today (UTC) is rejected with 409; unassigning, or editing a story already in that sprint, is still allowed.
 - `documentIds` must be an array.
 - Cascade deletion prevents orphaned ownership chains.
 - Corrupt data file fails the request loudly instead of resetting the DB.
