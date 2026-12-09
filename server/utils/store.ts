@@ -17,6 +17,11 @@ export const COLLECTIONS = [
   'tasks',
   'sprints',
   'comments',
+  'projects',
+  'questions',
+  'results',
+  'reports',
+  'reportVersions',
 ] as const
 
 export type Collection = (typeof COLLECTIONS)[number]
@@ -35,6 +40,11 @@ export const FIELDS: Record<Collection, string[]> = {
   tasks: ['storyId', 'title', 'description', 'status'],
   sprints: ['goal', 'startDate', 'duration', 'active'],
   comments: ['entityType', 'entityId', 'author', 'text'],
+  projects: ['name', 'description', 'owner'],
+  questions: ['projectId', 'title', 'description'],
+  results: ['projectId', 'questionId', 'text', 'references'],
+  reports: ['projectId', 'title', 'content', 'references'],
+  reportVersions: ['reportId', 'version', 'title', 'content', 'references'],
 }
 
 export const REQUIRED: Record<Collection, string[]> = {
@@ -48,6 +58,11 @@ export const REQUIRED: Record<Collection, string[]> = {
   tasks: ['storyId', 'title'],
   sprints: ['goal', 'startDate', 'duration'],
   comments: ['entityType', 'entityId', 'author', 'text'],
+  projects: ['name'],
+  questions: ['projectId', 'title'],
+  results: ['projectId', 'questionId', 'text'],
+  reports: ['projectId', 'title'],
+  reportVersions: [],
 }
 
 export const STATUSES = ['backlog', 'todo', 'in_progress', 'finished', 'done', 'cancelled']
@@ -71,7 +86,16 @@ const CHILDREN: Partial<Record<Collection, { collection: Collection, key: string
   modules: [{ collection: 'components', key: 'moduleId' }],
   epics: [{ collection: 'stories', key: 'epicId' }],
   stories: [{ collection: 'tasks', key: 'storyId' }],
+  projects: [
+    { collection: 'questions', key: 'projectId' },
+    { collection: 'results', key: 'projectId' },
+    { collection: 'reports', key: 'projectId' },
+  ],
+  questions: [{ collection: 'results', key: 'questionId' }],
+  reports: [{ collection: 'reportVersions', key: 'reportId' }],
 }
+
+const READ_ONLY_COLLECTIONS = new Set<Collection>(['reportVersions'])
 
 // Resolved per call, not at module load: a working directory renamed while the
 // server runs would otherwise leave us writing to the old path forever, and
@@ -149,7 +173,60 @@ function assertStoryHasTasks(storyId: string) {
   })
 }
 
+function assertProjectExists(projectId: string) {
+  if (!getItem('projects', projectId)) {
+    throw createError({ statusCode: 400, statusMessage: 'Project not found' })
+  }
+}
+
+function assertReferencesAreStrings(value: unknown) {
+  if (!Array.isArray(value) || !value.every(reference => typeof reference === 'string')) {
+    throw createError({ statusCode: 400, statusMessage: 'references must be an array of strings' })
+  }
+}
+
+function assertValidReportReferences(projectId: string, value: unknown) {
+  if (!Array.isArray(value)) {
+    throw createError({ statusCode: 400, statusMessage: 'references must be an array' })
+  }
+  for (const reference of value) {
+    if (
+      !reference || typeof reference !== 'object'
+      || typeof reference.resultId !== 'string'
+      || typeof reference.questionId !== 'string'
+      || typeof reference.text !== 'string'
+    ) {
+      throw createError({ statusCode: 400, statusMessage: 'Each reference needs resultId, questionId and text' })
+    }
+    const result = getItem('results', reference.resultId)
+    if (!result) {
+      throw createError({ statusCode: 400, statusMessage: 'Reference result not found' })
+    }
+    if (result.projectId !== projectId) {
+      throw createError({ statusCode: 400, statusMessage: 'Reference result belongs to another project' })
+    }
+    if (result.questionId !== reference.questionId) {
+      throw createError({ statusCode: 400, statusMessage: 'Reference question does not match its result' })
+    }
+  }
+}
+
+function snapshotReportVersion(report: Item) {
+  load().reportVersions.push({
+    id: randomUUID(),
+    reportId: report.id,
+    version: report.version,
+    title: report.title,
+    content: report.content ?? '',
+    references: (report.references ?? []).map((reference: Item) => ({ ...reference })),
+    createdAt: new Date().toISOString(),
+  })
+}
+
 export function createItem(collection: Collection, data: Item): Item {
+  if (READ_ONLY_COLLECTIONS.has(collection)) {
+    throw createError({ statusCode: 403, statusMessage: 'Report versions are read-only' })
+  }
   for (const field of REQUIRED[collection]) {
     const value = data[field]
     if (typeof value !== 'string' || !value.trim()) {
@@ -173,13 +250,42 @@ export function createItem(collection: Collection, data: Item): Item {
     if (item.active) assertNoOtherActiveSprint()
     item.endDate = deriveEndDate(item.startDate, item.duration)
   }
+  if (collection === 'questions') {
+    assertProjectExists(item.projectId)
+  }
+  if (collection === 'results') {
+    assertProjectExists(item.projectId)
+    const question = getItem('questions', item.questionId)
+    if (!question) {
+      throw createError({ statusCode: 400, statusMessage: 'Question not found' })
+    }
+    if (question.projectId !== item.projectId) {
+      throw createError({ statusCode: 400, statusMessage: 'Result project must match its question' })
+    }
+    if (item.references === undefined) item.references = []
+    assertReferencesAreStrings(item.references)
+  }
+  if (collection === 'reports') {
+    assertProjectExists(item.projectId)
+    if (item.content === undefined) item.content = ''
+    if (typeof item.content !== 'string') {
+      throw createError({ statusCode: 400, statusMessage: 'content must be text' })
+    }
+    if (item.references === undefined) item.references = []
+    assertValidReportReferences(item.projectId, item.references)
+    item.version = 1
+  }
   load()[collection].push(item)
+  if (collection === 'reports') snapshotReportVersion(item)
   save()
   publishEvent(collection, 'created', item)
   return item
 }
 
 export function updateItem(collection: Collection, id: string, data: Item): Item | undefined {
+  if (READ_ONLY_COLLECTIONS.has(collection)) {
+    throw createError({ statusCode: 403, statusMessage: 'Report versions are read-only' })
+  }
   const item = getItem(collection, id)
   if (!item) return undefined
   const picked = pick(collection, data)
@@ -190,6 +296,30 @@ export function updateItem(collection: Collection, id: string, data: Item): Item
     if (picked.active === true && item.active !== true) {
       assertNoOtherActiveSprint(id)
     }
+  }
+  if (collection === 'questions' && picked.projectId !== undefined) {
+    assertProjectExists(picked.projectId)
+  }
+  if (collection === 'results') {
+    const projectId = picked.projectId ?? item.projectId
+    const questionId = picked.questionId ?? item.questionId
+    assertProjectExists(projectId)
+    const question = getItem('questions', questionId)
+    if (!question) {
+      throw createError({ statusCode: 400, statusMessage: 'Question not found' })
+    }
+    if (question.projectId !== projectId) {
+      throw createError({ statusCode: 400, statusMessage: 'Result project must match its question' })
+    }
+    if (picked.references !== undefined) assertReferencesAreStrings(picked.references)
+  }
+  if (collection === 'reports') {
+    const projectId = picked.projectId ?? item.projectId
+    assertProjectExists(projectId)
+    if (picked.content !== undefined && typeof picked.content !== 'string') {
+      throw createError({ statusCode: 400, statusMessage: 'content must be text' })
+    }
+    if (picked.references !== undefined) assertValidReportReferences(projectId, picked.references)
   }
   if (
     collection === 'stories'
@@ -214,19 +344,25 @@ export function updateItem(collection: Collection, id: string, data: Item): Item
     if (item[key] !== value) changes[key] = { from: item[key] ?? null, to: value }
   }
   Object.assign(item, picked, { updatedAt: new Date().toISOString() })
+  if (collection === 'reports') {
+    item.version = (item.version ?? 0) + 1
+    if (item.content === undefined) item.content = ''
+    if (item.references === undefined) item.references = []
+    snapshotReportVersion(item)
+  }
   save()
   publishEvent(collection, 'updated', item, changes)
   return item
 }
 
-export function deleteItem(collection: Collection, id: string): boolean {
+function removeItem(collection: Collection, id: string): boolean {
   const data = load()
   const index = data[collection].findIndex(item => item.id === id)
   if (index === -1) return false
   data[collection].splice(index, 1)
   for (const child of CHILDREN[collection] ?? []) {
     for (const orphan of data[child.collection].filter(item => item[child.key] === id)) {
-      deleteItem(child.collection, orphan.id)
+      removeItem(child.collection, orphan.id)
     }
   }
   const commentType = COMMENTED[collection]
@@ -242,8 +378,16 @@ export function deleteItem(collection: Collection, id: string): boolean {
       if (story.sprintId === id) story.sprintId = null
     }
   }
-  save()
   return true
+}
+
+export function deleteItem(collection: Collection, id: string): boolean {
+  if (READ_ONLY_COLLECTIONS.has(collection)) {
+    throw createError({ statusCode: 403, statusMessage: 'Report versions are read-only' })
+  }
+  const removed = removeItem(collection, id)
+  if (removed) save()
+  return removed
 }
 
 function pick(collection: Collection, data: Item): Item {
@@ -251,6 +395,11 @@ function pick(collection: Collection, data: Item): Item {
   for (const field of FIELDS[collection]) {
     if (data[field] !== undefined) {
       out[field] = data[field]
+    }
+  }
+  for (const field of REQUIRED[collection]) {
+    if (out[field] !== undefined && (typeof out[field] !== 'string' || !out[field].trim())) {
+      throw createError({ statusCode: 400, statusMessage: `Field "${field}" is required` })
     }
   }
   if (out.status !== undefined && out.status !== null && !STATUSES.includes(out.status)) {

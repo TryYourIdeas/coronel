@@ -69,6 +69,7 @@ Server-rendered/hydrated Vue 3 UI for the product owner.
 | Pages — work | `pages/epics/[id].vue`, `pages/stories/[id].vue`, `pages/tasks/[id].vue`, `pages/boards/[id].vue` | Inspect/edit epics, stories and tasks; the epic page header badges the epic with its User Story count, and story rows plus the story header badge each story with its Task count (`taskCountsByStory` in `shared/boards.ts`); task detail page (status, description, comments) linked from the story page; product board view (epics + stories with task done/total counts, sprint filter) showing only sprint-assigned stories — no backlog column |
 | Pages — sprints | `pages/sprints/index.vue`, `pages/sprints/[id].vue` | Sprint list (goal, derived dates, duration, active badge) with create form, activate/deactivate and delete, plus a planning board: backlog column (unassigned `backlog` stories) and one column per sprint still open for work (the active one and any whose end date has not passed), with drag-and-drop assignment of stories that have tasks; detail page edits the sprint and manages its stories (add unassigned stories that have tasks / remove, showing each story's Task count badge, with adding hidden once the sprint has ended). Shared date/duration helpers in `shared/sprints.ts`, board logic in `shared/boards.ts`; the story page carries a Sprint select that moves a story by unassign-then-assign, is disabled for an unassigned story with no tasks, and omits sprints that have ended unless that is the story's current sprint |
 | Pages — traces | `pages/traces/index.vue`, `pages/traces/[id].vue` | Trace review: newest-first list with initial message/agent/status/total tokens; detail page rendering the full ordered message sequence with color-coded kinds (incl. reasoning), per-message usage badges, aggregated totals, and expandable payloads (helpers in `app/utils/traces.ts`) |
+| Pages — research | `pages/projects/index.vue`, `pages/projects/[id].vue`, `pages/reports/[id].vue` | Projects list/create/delete; project detail edits the project, manages questions and their results (text + references), creates work reports and appends a result's text/references to a chosen report; report page edits title/content, removes references, shows the current version and history, opens any version read-only, compares two versions (line + reference diff), and exports the report or a version as Markdown (helpers in `shared/reports.ts`: LCS line diff, reference diff, Markdown rendering, filename slug) |
 | Pages — agents | `pages/agents/index.vue`, `pages/agents/new.vue`, `pages/agents/[id].vue`, `components/AgentForm.vue` | Agents area: card grid of built-in and AFM agents (avatar, name, version, truncated description with fallback), live case-insensitive search, loading/empty/error-with-retry states, Add/Import/Edit/Export actions; the editor form offers structured fields plus a raw AFM tab with shared client/server validation, dirty-form navigation guard, and save-error recovery that keeps input |
 | Shared components | `StatusBadge.vue`, `StatusSelect.vue`, `CommentsSection.vue`, `StoryBoardCard.vue` | Consistent status display and lifecycle transitions; reusable comment thread (list + add form) embedded in the epic, story and task pages; shared kanban card (epic tag, Task-count badge, title, short id, task progress bar) used by the story board and the sprint planning board |
 | AI panel | `AiChatPanel.vue` + `composables/useAiContext.ts` | Per-page chat with the embedded assistant; the composable captures live page context (entity on screen, its children, and visible form states) and sends it with each message |
@@ -81,9 +82,10 @@ the Nitro REST API.
 
 | Endpoint group | Files | Responsibility |
 | --- | --- | --- |
-| Generic collection CRUD | `[collection]/index.get.ts`, `index.post.ts`, `[id].get.ts`, `[id].put.ts`, `[id].delete.ts` | One handler set serving all ten collections; collection name validated against the store's catalog; GET list supports equality filters via query params |
+| Generic collection CRUD | `[collection]/index.get.ts`, `index.post.ts`, `[id].get.ts`, `[id].put.ts`, `[id].delete.ts` | One handler set serving all fifteen collections; collection name validated against the store's catalog; GET list supports equality filters via query params |
 | Boards | `boards/[id].get.ts` | Derived read model: product + epics + stories enriched with `epicTitle`, `taskTotal`, `taskDone`; sprint filtering happens client-side on the board page |
 | Planning board | `planning-board.get.ts` | Derived read model for the sprint planning board: `shared/boards.ts` assembles a backlog column (unassigned `backlog` stories) plus one column per sprint still open for work (`planningBoardSprints`: `active`, or `endDate` not yet past; start-date order), stories enriched as in the board API |
+| Reports | `reports/index.get.ts`, `reports/index.post.ts`, `reports/[id].get.ts`, `reports/[id].put.ts`, `reports/[id].delete.ts`, `reports/[id]/diff.get.ts`, `reports/[id]/export.get.ts` | CRUD for work reports — explicit handlers because the static `reports/` directory shadows the generic `[collection]` route — plus a diff between any two versions of a report and a Markdown export of the current report or a selected version (`Content-Disposition` filename from the project/report names) |
 | Traces | `traces/index.post.ts`, `index.get.ts`, `[id].get.ts`, `[id].patch.ts`, `[id]/messages.post.ts` | Trace ingestion (create run, append message with optional usage, finish with optional token totals) and review reads (list newest-first with initial message and total tokens, detail with ordered messages); backed by `tracedb.ts` (PostgreSQL) |
 | Agents | `agents/index.get.ts`, `index.post.ts`, `import.post.ts`, `[id].get.ts`, `[id].put.ts` + `server/utils/agents.ts` | Lists every agent in the system for the Agents area — all AFM definitions scanned from `agent/agents/` (shared parser `shared/afm.ts`, form model/validator `shared/afm-form.ts`; the built-in registry is currently empty — event agent and UI chat ship as AFM files too); bounded by `limit`. Create/update/import write AFM files through the same shared validation (field-level 400s, 409 on duplicates, renames move the file) |
 | AI chat | `ai/chat.post.ts` | Conversational endpoint driving an Anthropic tool-use loop (max 8 steps) over the page context; executes `update_entity`, `create_epic`, `create_story`, `create_task`, `fill_form` and returns the reply plus applied `dataChanges`/`formUpdates`. Available on product (epics list), epic, and story pages |
@@ -98,7 +100,10 @@ server cannot drift), UUID/timestamp assignment, and cascade deletion. Sprint
 invariants live here too: derived `endDate`, single-active rejection (409), the
 story at-most-one-sprint rule (409 on direct moves), rejection of new
 assignments to sprints whose end date has passed (409), and rejection of
-assignments for stories without tasks (409). All API handlers and the
+assignments for stories without tasks (409). Report versioning also lives here:
+create snapshots version 1, every update increments the version and stores a
+snapshot, `reportVersions` is read-only through the public store functions, and
+research parents and report references are validated. All API handlers and the
 AI util go through it.
 
 ### 3.4 AI util (`server/utils/ai.ts` + `server/utils/ai-chat-prompt.ts`)
@@ -184,7 +189,7 @@ rules, loop safety).
 | --- | --- |
 | C1 Product portfolio management | Products pages, generic CRUD, store |
 | C2 Structural decomposition | Products/applications/modules pages, generic CRUD, tree view |
-| C3 Work decomposition | Epics/stories pages, generic CRUD, AI chat tools, MCP `create_*` |
+| C3 Work decomposition | Epics/stories pages (incl. inline Epic title editing), generic CRUD, AI chat tools, MCP `create_*` |
 | C4 Work status management | `StatusSelect`/`StatusBadge`, generic PUT, AI `update_entity`, MCP `set_*_status` |
 | C5 Progress visualization | Boards page, boards API |
 | C6 Document management | Generic CRUD for `documents`, story `documentIds` (thin UI support — a known gap) |
@@ -194,6 +199,7 @@ rules, loop safety).
 | C12 Event-driven autonomous planning | `events.ts` publisher, Mosquitto, `agent/` (loop, MCP client, skills, subagents) |
 | C15 Comments on planning items | `CommentsSection.vue`, task page, generic CRUD for `comments`, store cascade + entityType validation, MCP `read_comments`/`add_comment` |
 | C16 Sprint planning | Sprints pages (incl. planning board with drag-and-drop assignment), generic CRUD for `sprints`, `planning-board.get.ts` + `shared/boards.ts`, store invariants (derived end date, single-active, one-sprint-per-story, ended sprints reject new stories, stories need tasks to be planned), story page sprint select, board sprint filter |
+| C17 Research projects | Projects/reports pages, generic CRUD for `projects`/`questions`/`results` and explicit `reports` handlers, `shared/reports.ts` (diff, Markdown, filename), store invariants (report snapshots and read-only versions, reference validation, cascades) |
 
 ## 6. Key Design Decisions
 
