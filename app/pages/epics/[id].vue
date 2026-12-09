@@ -11,6 +11,7 @@ const { data: product } = await useAsyncData(
   { watch: [epic] },
 )
 const { data: stories, refresh } = await useFetch<Story[]>('/api/stories', { query: { epicId } })
+const storyCount = computed(() => (stories.value ?? []).length)
 
 const form = reactive({ title: '', description: '' })
 
@@ -92,6 +93,9 @@ async function removeStory(id: string) {
 
     <div class="page-header">
       <h1>{{ epic.title }}</h1>
+      <span class="badge status--backlog" :title="`User Stories in this epic: ${storyCount}`">
+        {{ storyCount }} {{ storyCount === 1 ? 'story' : 'stories' }}
+      </span>
       <StatusSelect :status="epic.status" collection="epics" :id="epic.id" @updated="refreshEpic" />
     </div>
     <div class="card column-stack">

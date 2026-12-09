@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BOARD_STATUSES, boardStories, buildPlanningBoard, planningBoardColumns, planningBoardSprints, progressPercent } from '../shared/boards'
+import { BOARD_STATUSES, boardStories, buildPlanningBoard, planningBoardColumns, planningBoardSprints, progressPercent, storyCountsByEpic } from '../shared/boards'
 import { deriveEndDate } from '../shared/sprints'
 import type { Epic, Sprint, Story, Task } from '../shared/types'
 
@@ -193,5 +193,21 @@ describe('planningBoardColumns', () => {
     expect(columns[0]!.label).toBe('Backlog')
     expect(columns[1]!.sprint?.id).toBe('active')
     expect(columns[1]!.label).toBe('Sprint active')
+  })
+})
+
+describe('storyCountsByEpic', () => {
+  it('counts every story in an epic regardless of status', () => {
+    const counts = storyCountsByEpic([
+      story({ id: 'a', epicId: 'e1' }),
+      story({ id: 'b', epicId: 'e1', status: 'done' }),
+      story({ id: 'c', epicId: 'e2', status: 'backlog' }),
+    ])
+    expect(counts).toEqual({ e1: 2, e2: 1 })
+  })
+
+  it('ignores stories without an epic and returns an empty map when there are none', () => {
+    expect(storyCountsByEpic([{ epicId: null }, { epicId: undefined }, { epicId: 'e1' }])).toEqual({ e1: 1 })
+    expect(storyCountsByEpic([])).toEqual({})
   })
 })
