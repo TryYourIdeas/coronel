@@ -1,4 +1,4 @@
-export default defineEventHandler((event) => {
+export default defineEventHandler(async (event) => {
   const collection = getRouterParam(event, 'collection') ?? ''
   if (!isCollection(collection)) {
     throw createError({ statusCode: 404, statusMessage: `Unknown collection: ${collection}` })
@@ -7,5 +7,5 @@ export default defineEventHandler((event) => {
   for (const [key, value] of Object.entries(getQuery(event))) {
     if (typeof value === 'string' && value) filter[key] = value
   }
-  return listItems(collection, filter)
+  return await listItems(collection, filter)
 })

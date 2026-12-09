@@ -38,6 +38,21 @@ yarn dev
 bun run dev
 ```
 
+## Database
+
+Planning data and agent traces are stored in PostgreSQL. Set `DATABASE_URL`
+in `.env` (see `.env.example`), then apply the schema and import the legacy
+JSON seed once:
+
+```bash
+npm run db:migrate                           # apply Drizzle migrations
+npm run db:import -- --file data/db.json --dry-run
+npm run db:import -- --file data/db.json     # import the legacy JSON seed
+```
+
+The importer validates the whole file first and refuses a non-empty database
+unless `--force` is passed. `data/db.json` is no longer read at runtime.
+
 ## Docker
 
 The planner runs in Docker as the live instance:
@@ -50,11 +65,13 @@ docker compose down
 
 - The production image (`Dockerfile`, `runtime` target) runs the compiled
   `.output` server as uid 1000 on port 3100 with `restart: unless-stopped`.
-- `./data` is bind-mounted to `/data` and the server uses
-  `DATA_FILE=/data/db.json`, so the plan file stays the same
-  `data/db.json` on the host.
-- Variables from `.env` (`ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`,
-  `ANTHROPIC_MODEL`) are passed into the container via `env_file`.
+- Planning data and agent traces live in PostgreSQL at `DATABASE_URL` from
+  `.env`. A one-shot `migrate` compose service applies Drizzle migrations
+  before the planner starts; the bundled `postgres` service is optional and
+  is used only when `DATABASE_URL` points at it.
+- Variables from `.env` (`DATABASE_URL`, `ANTHROPIC_API_KEY`,
+  `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`) are passed into the container via
+  `env_file`.
 - For hot-reload development in a container, stop the production service
   first (both claim port 3100 and the same data file — never run them
   together), then:
@@ -114,11 +131,11 @@ Agent environment: `ANTHROPIC_*` (from `.env`), `MQTT_URL`,
 Every agent run (event agent, subagents, and the UI AI chat) is persisted to
 PostgreSQL for later review:
 
-- The `postgres` compose service (`postgres:16-alpine`, data in the
-  `postgres-data` volume) stores a `traces` table (one row per run) and a
-  `messages` table (ordered: initial message, agent messages, tool calls,
-  tool responses, end-turn message). The Nitro server is the only database
-  writer/reader; agents post traces through `POST/PATCH /api/traces*`.
+- The PostgreSQL database at `DATABASE_URL` stores a `traces` table (one row
+  per run) and a `messages` table (ordered: initial message, agent messages,
+  tool calls, tool responses, end-turn message) alongside the planning
+  tables. The Nitro server is the only application writer; agents post traces
+  through `POST/PATCH /api/traces*`.
 - Trace persistence is best-effort: if PostgreSQL is down, agent runs and
   planner writes continue normally and failures are logged.
 - Review traces in the UI under **Traces** (`/traces`): the list shows each
@@ -210,8 +227,8 @@ Check out the [deployment documentation](https://nuxt.com/docs/getting-started/d
 ## MCP server
 
 `mcp/server.ts` exposes the plan to MCP clients over stdio. It proxies the Nitro
-REST API rather than touching `data/db.json` itself, so the app must be running
-and there is a single writer to the data file.
+REST API rather than touching the database itself, so the app must be running
+and the Nitro server remains the only application writer.
 
 Tools: `list_projects`, `get_project`, `list_epics`, `get_epic`,
 `create_epic`, `update_epic`, `set_epic_status`, `list_stories`, `get_story`,

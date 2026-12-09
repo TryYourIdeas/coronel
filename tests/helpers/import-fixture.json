@@ -1,0 +1,108 @@
+{
+  "products": [
+    { "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1", "name": "Product One", "description": "First", "createdAt": "2026-12-01T10:00:00.000Z" },
+    { "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2", "name": "Product Two", "description": "Second", "createdAt": "2026-12-01T10:05:00.000Z" }
+  ],
+  "documents": [
+    { "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1", "productId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1", "name": "Spec", "type": "specification", "url": "https://example.com/spec", "createdAt": "2026-12-01T10:10:00.000Z" }
+  ],
+  "applications": [
+    { "id": "cccccccc-cccc-4ccc-8ccc-ccccccccccc1", "productId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1", "name": "App", "description": "App desc", "repositoryUrl": "https://github.com/example/app", "createdAt": "2026-12-01T10:15:00.000Z" }
+  ],
+  "modules": [
+    { "id": "dddddddd-dddd-4ddd-8ddd-ddddddddddd1", "applicationId": "cccccccc-cccc-4ccc-8ccc-ccccccccccc1", "name": "Module", "description": "Module desc", "createdAt": "2026-12-01T10:20:00.000Z" }
+  ],
+  "components": [
+    { "id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1", "moduleId": "dddddddd-dddd-4ddd-8ddd-ddddddddddd1", "name": "Component", "description": "Component desc", "createdAt": "2026-12-01T10:25:00.000Z" }
+  ],
+  "epics": [
+    { "id": "ffffffff-ffff-4fff-8fff-fffffffffff1", "productId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1", "title": "Epic one", "description": "Epic desc", "status": "in_progress", "createdAt": "2026-12-01T10:30:00.000Z", "updatedAt": "2026-12-02T10:30:00.000Z" },
+    { "id": "ffffffff-ffff-4fff-8fff-fffffffffff2", "productId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2", "title": "Epic two", "description": "", "status": "backlog", "createdAt": "2026-12-01T10:35:00.000Z" }
+  ],
+  "stories": [
+    {
+      "id": "88888888-8888-4888-8888-888888888881",
+      "epicId": "ffffffff-ffff-4fff-8fff-fffffffffff1",
+      "title": "Story one",
+      "description": "Story desc",
+      "status": "todo",
+      "applicationId": "cccccccc-cccc-4ccc-8ccc-ccccccccccc1",
+      "moduleId": "dddddddd-dddd-4ddd-8ddd-ddddddddddd1",
+      "componentId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1",
+      "documentIds": ["bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1"],
+      "sprintId": "99999999-9999-4999-8999-999999999991",
+      "createdAt": "2026-12-01T10:40:00.000Z",
+      "updatedAt": "2026-12-02T10:40:00.000Z"
+    },
+    {
+      "id": "88888888-8888-4888-8888-888888888882",
+      "epicId": "ffffffff-ffff-4fff-8fff-fffffffffff2",
+      "title": "Story two",
+      "description": "",
+      "status": "backlog",
+      "documentIds": [],
+      "sprintId": null,
+      "createdAt": "2026-12-01T10:45:00.000Z"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "77777777-7777-4777-8777-777777777771",
+      "storyId": "88888888-8888-4888-8888-888888888881",
+      "title": "Task one",
+      "description": "Task desc",
+      "status": "done",
+      "applicationId": "cccccccc-cccc-4ccc-8ccc-ccccccccccc1",
+      "createdAt": "2026-12-01T10:50:00.000Z",
+      "updatedAt": "2026-12-02T10:50:00.000Z"
+    },
+    {
+      "id": "77777777-7777-4777-8777-777777777772",
+      "storyId": "88888888-8888-4888-8888-888888888882",
+      "title": "Task two",
+      "description": "",
+      "status": "backlog",
+      "createdAt": "2026-12-01T10:55:00.000Z"
+    }
+  ],
+  "sprints": [
+    { "id": "99999999-9999-4999-8999-999999999991", "goal": "Active sprint", "startDate": "2026-12-01", "duration": "one_week", "endDate": "2026-12-07", "active": true, "createdAt": "2026-12-01T09:00:00.000Z" },
+    { "id": "99999999-9999-4999-8999-999999999992", "goal": "Future sprint", "startDate": "2026-12-14", "duration": "two_weeks", "endDate": "2026-12-27", "active": false, "createdAt": "2026-12-01T09:05:00.000Z" }
+  ],
+  "comments": [
+    { "id": "66666666-6666-4666-8666-666666666661", "entityType": "story", "entityId": "88888888-8888-4888-8888-888888888881", "author": "Ana", "text": "Story comment", "createdAt": "2026-12-01T11:00:00.000Z" },
+    { "id": "66666666-6666-4666-8666-666666666662", "entityType": "task", "entityId": "77777777-7777-4777-8777-777777777771", "author": "Ana", "text": "Task comment", "createdAt": "2026-12-01T11:05:00.000Z" },
+    { "id": "66666666-6666-4666-8666-666666666663", "entityType": "epic", "entityId": "ffffffff-ffff-4fff-8fff-fffffffffff1", "author": "Ana", "text": "Epic comment", "createdAt": "2026-12-01T11:10:00.000Z" }
+  ],
+  "projects": [
+    { "id": "55555555-5555-4555-8555-555555555551", "name": "Project", "description": "Project desc", "owner": "Ana", "createdAt": "2026-12-01T12:00:00.000Z" }
+  ],
+  "questions": [
+    { "id": "44444444-4444-4444-8444-444444444441", "projectId": "55555555-5555-4555-8555-555555555551", "title": "Question", "description": "Question desc", "createdAt": "2026-12-01T12:05:00.000Z" }
+  ],
+  "results": [
+    { "id": "33333333-3333-4333-8333-333333333331", "projectId": "55555555-5555-4555-8555-555555555551", "questionId": "44444444-4444-4444-8444-444444444441", "text": "Result", "references": ["https://example.com/ref"], "createdAt": "2026-12-01T12:10:00.000Z" }
+  ],
+  "reports": [
+    {
+      "id": "22222222-2222-4222-8222-222222222221",
+      "projectId": "55555555-5555-4555-8555-555555555551",
+      "title": "Report",
+      "content": "Body",
+      "references": [{ "resultId": "33333333-3333-4333-8333-333333333331", "questionId": "44444444-4444-4444-8444-444444444441", "text": "Result" }],
+      "version": 1,
+      "createdAt": "2026-12-01T12:15:00.000Z"
+    }
+  ],
+  "reportVersions": [
+    {
+      "id": "11111111-1111-4111-8111-111111111112",
+      "reportId": "22222222-2222-4222-8222-222222222221",
+      "version": 1,
+      "title": "Report",
+      "content": "Body",
+      "references": [{ "resultId": "33333333-3333-4333-8333-333333333331", "questionId": "44444444-4444-4444-8444-444444444441", "text": "Result" }],
+      "createdAt": "2026-12-01T12:15:00.000Z"
+    }
+  ]
+}

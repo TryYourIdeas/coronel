@@ -34,14 +34,14 @@ One deployable application (the Nuxt/Nitro app) plus one out-of-process adapter
 │ │ Nitro server (server/)          │◄┼──────────┘
 │ │  • REST API (generic CRUD,      │ │
 │ │    boards, ai/chat)             │ │
-│ │  • store (single writer)        │ │      ┌────────────────┐
+│ │  • store (Drizzle, async)       │ │      ┌────────────────┐
 │ │  • ai util (Anthropic tool use) │──────► │ Anthropic API  │
 │ └──────────────┬──────────────────┘ │      └────────────────┘
 └─────────────────┼────────────────────┘
-                  │ fs read/write
-          ┌───────▼────────┐
-          │ data/db.json   │
-          └────────────────┘
+                  │ SQL (pg Pool)
+   ┌──────────────▼──────────────────┐
+   │ PostgreSQL (DATABASE_URL)       │
+   └─────────────────────────────────┘
 ```
 
 Event plane (autonomous agent):
@@ -92,8 +92,9 @@ the Nitro REST API.
 
 ### 3.3 Store (`server/utils/store.ts`)
 
-The data access layer and single writer (see `data-architecture.md`). Exposes
-`listItems`, `getItem`, `createItem`, `updateItem`, `deleteItem` with
+The async data access layer (Drizzle ORM over PostgreSQL; see
+`data-architecture.md`). Exposes `await`-able `listItems`, `getItem`,
+`createItem`, `updateItem`, `deleteItem` with
 field allow-lists, required-field validation, status validation, description
 length validation (`shared/validation.ts`, shared with the editors so client and
 server cannot drift), UUID/timestamp assignment, and cascade deletion. Sprint
@@ -106,8 +107,10 @@ snapshot, `reportVersions` is read-only through the public store functions, and
 research parents and report references are validated. Task traceability also
 lives here: an existing application is required, module/component scoping is
 validated, changing the application clears incompatible selections, and a story
-with unassociated tasks cannot leave backlog (409). All API handlers and the
-AI util go through it.
+with unassociated tasks cannot leave backlog (409). Multi-row writes run in
+PostgreSQL transactions, report versions increment under a row lock, and
+foreign keys (not hand-written recursion) provide cascade deletes. All API
+handlers and the AI util go through it, awaiting each call.
 
 ### 3.4 AI util (`server/utils/ai.ts` + `server/utils/ai-chat-prompt.ts`)
 
@@ -127,7 +130,8 @@ submits.
 Separate long-running Node process, started by MCP clients over stdio.
 
 - Pure **REST proxy**: calls `PLANNER_BASE_URL/api/...`; never imports the
-  store or touches `db.json`, preserving the single-writer rule.
+  store or touches PostgreSQL directly, keeping the Nitro server as the only
+  application writer.
 - Exposes 19 tools: `list_projects`, `get_project`,
   `list/get/create/update/set-status` for epics, stories, tasks, plus
   `read_comments` and `add_comment` (registered from `mcp/comments.ts`).
@@ -142,7 +146,7 @@ Separate long-running Node process, started by MCP clients over stdio.
 
 ### 3.6 Event publishing (`server/utils/events.ts`)
 
-The store publishes an MQTT event after every successful create/update of an
+The store publishes an MQTT event after every committed create/update of an
 **epic, story or task** (deletes and other collections are silent):
 topic `planner/events/{collection}/{action}`, payload
 `{collection, action, id, at, source, entity, changes?}` where `changes` is an
@@ -184,7 +188,7 @@ rules, loop safety).
 | MCP protocol | JSON-RPC over stdio | External AI client / event agent → MCP server | 19 tools; zod-validated arguments; requests to the API carry `x-planner-source: agent` |
 | Planning event stream | MQTT (Mosquitto), topic `planner/events/{collection}/{action}` | Nitro store → event agent | QoS 1, fire-and-forget; payload carries `source` for loop protection; deletes not published |
 | Trace API | HTTP/JSON (`/api/traces*`) | Agent trace sink + AI chat (in-process `tracedb`) → Nitro → PostgreSQL | Write endpoints tag `x-planner-source: agent`; reads power the `/traces` UI |
-| Store API | In-process TypeScript functions | API handlers, AI util → store | The only code path that writes `db.json` |
+| Store API | In-process async TypeScript functions | API handlers, AI util → store | The only code path that writes planning tables (Drizzle/PostgreSQL) |
 
 ## 5. Capability Realization Map
 
@@ -210,7 +214,7 @@ rules, loop safety).
 | Decision | Rationale |
 | --- | --- |
 | One generic CRUD handler set instead of per-entity endpoints | All collections share the same shape (id, parent ref, fields, optional status); a catalog-driven store keeps the API surface tiny |
-| MCP proxies REST instead of sharing the store module | Guarantees a single writer to `db.json` and keeps the MCP process independent of the app's internals |
+| MCP proxies REST instead of sharing the store module | Keeps the Nitro server as the only application writer to PostgreSQL and the MCP process independent of the app's internals |
 | AI chat executes data tools server-side but `fill_form` client-side | Direct edits apply immediately; drafts land in visible forms so the user reviews before committing |
 | Page context (entity, children, live forms) is sent with each chat request | Keeps the server stateless per conversation and grounds the model in what the user is looking at |
 | "Projects" alias only at the MCP boundary | MCP clients expect project vocabulary; internal model stays `products` |

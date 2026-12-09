@@ -1,5 +1,9 @@
 # Data Architecture — Coronel Planner (Next)
 
+> **Superseded** for persistence: the JSON store described here was replaced
+> by PostgreSQL + Drizzle ORM. See `../current/data-architecture.md` for the
+> as-built design.
+
 TOGAF architecture domain: **Data**. This document describes the *planned
 changes* to the data architecture; the as-built state remains in
 `../current/data-architecture.md`. Companion change documents in this

@@ -47,41 +47,41 @@ describe('buildTools', () => {
 })
 
 describe('executeTool create_epic', () => {
-  it('creates an epic under the product on screen by default', () => {
+  it('creates an epic under the product on screen by default', async () => {
     store.getItem.mockImplementation((c: string, id: string) => (c === 'products' && id === 'p1' ? { id: 'p1' } : undefined))
     store.createItem.mockReturnValue({ id: 'e2', title: 'New epic', productId: 'p1', status: 'backlog' })
     const acts = actions()
 
-    const result = JSON.parse(executeTool('create_epic', { title: 'New epic', description: 'desc' }, productCtx, acts))
+    const result = JSON.parse(await executeTool('create_epic', { title: 'New epic', description: 'desc' }, productCtx, acts))
 
     expect(result.ok).toBe(true)
     expect(store.createItem).toHaveBeenCalledWith('epics', { productId: 'p1', title: 'New epic', description: 'desc' })
     expect(acts.dataChanges).toEqual(['Created epic "New epic"'])
   })
 
-  it('accepts an explicit product_id', () => {
+  it('accepts an explicit product_id', async () => {
     store.getItem.mockReturnValue({ id: 'p9' })
     store.createItem.mockReturnValue({ id: 'e3', title: 'T' })
 
-    executeTool('create_epic', { product_id: 'p9', title: 'T' }, productCtx, actions())
+    await executeTool('create_epic', { product_id: 'p9', title: 'T' }, productCtx, actions())
 
     expect(store.createItem).toHaveBeenCalledWith('epics', { productId: 'p9', title: 'T', description: '' })
   })
 
-  it('rejects a missing or unknown product without creating anything', () => {
+  it('rejects a missing or unknown product without creating anything', async () => {
     store.getItem.mockReturnValue(undefined)
     const noProductCtx: AiContext = { kind: 'epic', entity: { id: 'e1' }, children: [], forms: {} }
 
-    const missing = JSON.parse(executeTool('create_epic', { title: 'T' }, noProductCtx, actions()))
+    const missing = JSON.parse(await executeTool('create_epic', { title: 'T' }, noProductCtx, actions()))
     expect(missing.error).toContain('product_id is required')
 
-    const unknown = JSON.parse(executeTool('create_epic', { product_id: 'ghost', title: 'T' }, productCtx, actions()))
+    const unknown = JSON.parse(await executeTool('create_epic', { product_id: 'ghost', title: 'T' }, productCtx, actions()))
     expect(unknown.error).toContain('must reference an existing product')
     expect(store.createItem).not.toHaveBeenCalled()
   })
 
-  it('rejects an empty title', () => {
-    const result = JSON.parse(executeTool('create_epic', { title: '  ' }, productCtx, actions()))
+  it('rejects an empty title', async () => {
+    const result = JSON.parse(await executeTool('create_epic', { title: '  ' }, productCtx, actions()))
     expect(result.error).toContain('title is required')
     expect(store.createItem).not.toHaveBeenCalled()
   })

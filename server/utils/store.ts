@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { dirname, join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { and, asc, eq, getTableColumns, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm'
+import type { PgColumn, PgTable } from 'drizzle-orm/pg-core'
 // Explicit (not Nitro auto-import) so the store stays importable from unit tests.
+import { getDb } from '../db/client'
+import { mapDbError } from '../db/errors'
+import * as schema from '../db/schema'
+import { isUuid } from '../../shared/ids'
 import { publishEvent } from './events'
 import { SPRINT_DURATIONS, deriveEndDate, isValidSprintDate, sprintHasEnded } from '../../shared/sprints'
 import { validateDescription, validateRepositoryUrl } from '../../shared/validation'
@@ -26,8 +30,8 @@ export const COLLECTIONS = [
 
 export type Collection = (typeof COLLECTIONS)[number]
 
-type Item = Record<string, any>
-type DB = Record<Collection, Item[]>
+type Row = Record<string, any>
+type Executor = any
 
 export const FIELDS: Record<Collection, string[]> = {
   products: ['name', 'description'],
@@ -69,92 +73,193 @@ export const STATUSES = ['backlog', 'todo', 'in_progress', 'finished', 'done', '
 
 export const COMMENT_ENTITY_TYPES = ['epic', 'story', 'task']
 
-// Collections whose deletion also removes the comments attached to their items.
-const COMMENTED: Partial<Record<Collection, string>> = {
-  epics: 'epic',
-  stories: 'story',
-  tasks: 'task',
-}
-
-const CHILDREN: Partial<Record<Collection, { collection: Collection, key: string }[]>> = {
-  products: [
-    { collection: 'documents', key: 'productId' },
-    { collection: 'applications', key: 'productId' },
-    { collection: 'epics', key: 'productId' },
-  ],
-  applications: [{ collection: 'modules', key: 'applicationId' }],
-  modules: [{ collection: 'components', key: 'moduleId' }],
-  epics: [{ collection: 'stories', key: 'epicId' }],
-  stories: [{ collection: 'tasks', key: 'storyId' }],
-  projects: [
-    { collection: 'questions', key: 'projectId' },
-    { collection: 'results', key: 'projectId' },
-    { collection: 'reports', key: 'projectId' },
-  ],
-  questions: [{ collection: 'results', key: 'questionId' }],
-  reports: [{ collection: 'reportVersions', key: 'reportId' }],
-}
-
 const READ_ONLY_COLLECTIONS = new Set<Collection>(['reportVersions'])
 
-// Resolved per call, not at module load: a working directory renamed while the
-// server runs would otherwise leave us writing to the old path forever, and
-// save() would silently recreate it as a second, divergent database.
-function dataFilePath(): string {
-  return process.env.DATA_FILE || join(process.cwd(), 'data', 'db.json')
-}
+const COMMENT_COLLECTIONS = {
+  epic: 'epics',
+  story: 'stories',
+  task: 'tasks',
+} as const satisfies Record<string, Collection>
 
-let db: DB | null = null
+const TABLES = {
+  products: schema.products,
+  documents: schema.documents,
+  applications: schema.applications,
+  modules: schema.modules,
+  components: schema.components,
+  epics: schema.epics,
+  stories: schema.stories,
+  tasks: schema.tasks,
+  sprints: schema.sprints,
+  comments: schema.comments,
+  projects: schema.projects,
+  questions: schema.questions,
+  results: schema.results,
+  reports: schema.reports,
+  reportVersions: schema.reportVersions,
+} as const satisfies Record<Collection, PgTable>
 
-function load(): DB {
-  if (!db) {
-    const file = dataFilePath()
-    if (!existsSync(file)) {
-      db = Object.fromEntries(COLLECTIONS.map(c => [c, []])) as DB
-      return db
-    }
-    // Deliberately not caught: falling back to an empty DB here would let the
-    // next save() overwrite the real data with nothing.
-    db = JSON.parse(readFileSync(file, 'utf8')) as DB
-    for (const collection of COLLECTIONS) {
-      db[collection] ??= []
-    }
-  }
-  return db
-}
+const COLUMNS = Object.fromEntries(
+  COLLECTIONS.map(collection => [
+    collection,
+    getTableColumns(TABLES[collection]) as Record<string, PgColumn>,
+  ]),
+) as Record<Collection, Record<string, PgColumn>>
 
-function save() {
-  const file = dataFilePath()
-  mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file, JSON.stringify(load(), null, 2))
+const HIDDEN_FIELDS: Partial<Record<Collection, string[]>> = {
+  comments: ['epicId', 'storyId', 'taskId'],
 }
 
 export function isCollection(name: string): name is Collection {
   return (COLLECTIONS as readonly string[]).includes(name)
 }
 
-export function listItems(collection: Collection, filter: Record<string, string> = {}): Item[] {
-  return load()[collection].filter(item =>
-    Object.entries(filter).every(([key, value]) => String(item[key] ?? '') === value),
-  )
+async function selectRows(exec: Executor, collection: Collection, where?: SQL): Promise<Row[]> {
+  const table = TABLES[collection] as any
+  let query = exec.select().from(table)
+  if (where) query = query.where(where)
+  const columns = COLUMNS[collection]
+  query = collection === 'reportVersions'
+    ? query.orderBy(asc(columns.version))
+    : query.orderBy(asc(columns.createdAt), asc(columns.id))
+  return await query as Row[]
 }
 
-export function getItem(collection: Collection, id: string): Item | undefined {
-  return load()[collection].find(item => item.id === id)
+async function selectOne(exec: Executor, collection: Collection, id: string): Promise<Row | undefined> {
+  const table = TABLES[collection] as any
+  const [row] = await exec.select().from(table).where(eq(COLUMNS[collection].id, id)).limit(1)
+  return row as Row | undefined
 }
 
-function assertNoOtherActiveSprint(excludeId?: string) {
-  const active = load().sprints.find(sprint => sprint.active === true && sprint.id !== excludeId)
-  if (active) {
+async function selectOneForUpdate(exec: Executor, collection: Collection, id: string): Promise<Row | undefined> {
+  const table = TABLES[collection] as any
+  const [row] = await exec.select().from(table).where(eq(COLUMNS[collection].id, id)).limit(1).for('update')
+  return row as Row | undefined
+}
+
+async function insertRow(exec: Executor, collection: Collection, values: Row): Promise<Row> {
+  const [row] = await exec.insert(TABLES[collection] as any).values(values).returning()
+  return row as Row
+}
+
+async function updateRow(exec: Executor, collection: Collection, id: string, values: Row): Promise<Row | undefined> {
+  const [row] = await exec.update(TABLES[collection] as any).set(values)
+    .where(eq(COLUMNS[collection].id, id)).returning()
+  return row as Row | undefined
+}
+
+async function deleteRow(exec: Executor, collection: Collection, id: string): Promise<boolean> {
+  const rows = await exec.delete(TABLES[collection] as any)
+    .where(eq(COLUMNS[collection].id, id)).returning({ id: COLUMNS[collection].id })
+  return rows.length > 0
+}
+
+function serialize(collection: Collection, row: Row): Row {
+  const hidden = new Set(HIDDEN_FIELDS[collection] ?? [])
+  const out: Row = {}
+  for (const key of Object.keys(COLUMNS[collection])) {
+    if (hidden.has(key)) continue
+    let value = row[key]
+    if (value instanceof Date) value = value.toISOString()
+    if ((collection === 'sprints') && (key === 'startDate' || key === 'endDate') && value) {
+      value = String(value).slice(0, 10)
+    }
+    if (key === 'updatedAt' && value == null) continue
+    out[key] = value ?? null
+  }
+  if (collection === 'stories') out.documentIds = row.documentIds ?? []
+  return out
+}
+
+async function hydrateDocumentIds(exec: Executor, rows: Row[]): Promise<Row[]> {
+  if (!rows.length) return rows
+  const ids = rows.map(row => row.id)
+  const links = await exec.select().from(schema.storyDocuments)
+    .where(inArray(schema.storyDocuments.storyId, ids))
+    .orderBy(asc(schema.storyDocuments.position), asc(schema.storyDocuments.documentId))
+  const byStory = new Map<string, string[]>()
+  for (const link of links) {
+    const list = byStory.get(link.storyId) ?? []
+    list.push(link.documentId)
+    byStory.set(link.storyId, list)
+  }
+  return rows.map(row => ({ ...row, documentIds: byStory.get(row.id) ?? [] }))
+}
+
+async function serializeRows(exec: Executor, collection: Collection, rows: Row[]): Promise<Row[]> {
+  const hydrated = collection === 'stories' ? await hydrateDocumentIds(exec, rows) : rows
+  return hydrated.map(row => serialize(collection, row))
+}
+
+async function serializeOne(exec: Executor, collection: Collection, row: Row): Promise<Row> {
+  const [serialized] = await serializeRows(exec, collection, [row])
+  return serialized
+}
+
+function filterCondition(collection: Collection, key: string, raw: string): SQL | null {
+  if (HIDDEN_FIELDS[collection]?.includes(key)) return null
+  const column = COLUMNS[collection][key]
+  if (!column) return null
+
+  const enumValues = (column as any).enumValues
+  if (Array.isArray(enumValues)) {
+    return enumValues.includes(raw) ? eq(column, raw) : null
+  }
+
+  switch (column.columnType) {
+    case 'PgUUID':
+      return isUuid(raw) ? eq(column, raw) : null
+    case 'PgBoolean':
+      return raw === 'true' || raw === 'false' ? eq(column, raw === 'true') : null
+    case 'PgInteger':
+      return /^-?\d+$/.test(raw) ? eq(column, Number(raw)) : null
+    case 'PgTimestamp': {
+      const date = new Date(raw)
+      return Number.isNaN(date.getTime()) ? null : eq(column, date)
+    }
+    case 'PgDate':
+      return isValidSprintDate(raw) ? eq(column, raw) : null
+    default:
+      return eq(column, raw)
+  }
+}
+
+export async function listItems(collection: Collection, filter: Record<string, string> = {}): Promise<Row[]> {
+  const conditions: SQL[] = []
+  for (const [key, value] of Object.entries(filter)) {
+    const condition = filterCondition(collection, key, value)
+    if (!condition) return []
+    conditions.push(condition)
+  }
+  const where = conditions.length ? and(...conditions) : undefined
+  const rows = await selectRows(getDb(), collection, where)
+  return await serializeRows(getDb(), collection, rows)
+}
+
+export async function getItem(collection: Collection, id: string): Promise<Row | undefined> {
+  if (!isUuid(id)) return undefined
+  const row = await selectOne(getDb(), collection, id)
+  if (!row) return undefined
+  return await serializeOne(getDb(), collection, row)
+}
+
+async function assertNoOtherActiveSprint(exec: Executor, excludeId?: string) {
+  const active = await exec.select().from(schema.sprints)
+    .where(excludeId
+      ? and(eq(schema.sprints.active, true), ne(schema.sprints.id, excludeId))
+      : eq(schema.sprints.active, true))
+    .limit(1)
+  if (active.length) {
     throw createError({
       statusCode: 409,
-      statusMessage: `Sprint "${active.goal}" is already active; deactivate it first`,
+      statusMessage: `Sprint "${active[0].goal}" is already active; deactivate it first`,
     })
   }
 }
 
-function assertSprintAcceptsStories(sprintId: string) {
-  const sprint = load().sprints.find(candidate => candidate.id === sprintId)
+async function assertSprintAcceptsStories(exec: Executor, sprintId: string) {
+  if (!isUuid(sprintId)) return
+  const [sprint] = await exec.select().from(schema.sprints).where(eq(schema.sprints.id, sprintId)).limit(1)
   if (!sprint) return
   const today = new Date().toISOString().slice(0, 10)
   if (sprintHasEnded(sprint.endDate, today)) {
@@ -165,16 +270,18 @@ function assertSprintAcceptsStories(sprintId: string) {
   }
 }
 
-function assertStoryHasTasks(storyId: string) {
-  if (load().tasks.some(task => task.storyId === storyId)) return
+async function assertStoryHasTasks(exec: Executor, storyId: string) {
+  const [task] = await exec.select({ id: schema.tasks.id }).from(schema.tasks)
+    .where(eq(schema.tasks.storyId, storyId)).limit(1)
+  if (task) return
   throw createError({
     statusCode: 409,
     statusMessage: 'Story has no tasks; add at least one task before assigning it to a sprint',
   })
 }
 
-function assertProjectExists(projectId: string) {
-  if (!getItem('projects', projectId)) {
+async function assertProjectExists(exec: Executor, projectId: string) {
+  if (!isUuid(projectId) || !(await selectOne(exec, 'projects', projectId))) {
     throw createError({ statusCode: 400, statusMessage: 'Project not found' })
   }
 }
@@ -185,7 +292,7 @@ function assertReferencesAreStrings(value: unknown) {
   }
 }
 
-function assertValidReportReferences(projectId: string, value: unknown) {
+async function assertValidReportReferences(exec: Executor, projectId: string, value: unknown) {
   if (!Array.isArray(value)) {
     throw createError({ statusCode: 400, statusMessage: 'references must be an array' })
   }
@@ -198,7 +305,7 @@ function assertValidReportReferences(projectId: string, value: unknown) {
     ) {
       throw createError({ statusCode: 400, statusMessage: 'Each reference needs resultId, questionId and text' })
     }
-    const result = getItem('results', reference.resultId)
+    const result = isUuid(reference.resultId) ? await selectOne(exec, 'results', reference.resultId) : undefined
     if (!result) {
       throw createError({ statusCode: 400, statusMessage: 'Reference result not found' })
     }
@@ -211,19 +318,8 @@ function assertValidReportReferences(projectId: string, value: unknown) {
   }
 }
 
-function snapshotReportVersion(report: Item) {
-  load().reportVersions.push({
-    id: randomUUID(),
-    reportId: report.id,
-    version: report.version,
-    title: report.title,
-    content: report.content ?? '',
-    references: (report.references ?? []).map((reference: Item) => ({ ...reference })),
-    createdAt: new Date().toISOString(),
-  })
-}
-
-function assertTaskAssociations(
+async function assertTaskAssociations(
+  exec: Executor,
   applicationId: string | null | undefined,
   moduleId: string | null | undefined,
   componentId: string | null | undefined,
@@ -231,7 +327,8 @@ function assertTaskAssociations(
   if (!applicationId) {
     throw createError({ statusCode: 400, statusMessage: 'Application is required' })
   }
-  if (!getItem('applications', applicationId)) {
+  const application = isUuid(applicationId) ? await selectOne(exec, 'applications', applicationId) : undefined
+  if (!application) {
     throw createError({ statusCode: 400, statusMessage: 'Application not found' })
   }
   if (!moduleId) {
@@ -240,7 +337,7 @@ function assertTaskAssociations(
     }
     return
   }
-  const appModule = getItem('modules', moduleId)
+  const appModule = isUuid(moduleId) ? await selectOne(exec, 'modules', moduleId) : undefined
   if (!appModule) {
     throw createError({ statusCode: 400, statusMessage: 'Module not found' })
   }
@@ -248,7 +345,7 @@ function assertTaskAssociations(
     throw createError({ statusCode: 400, statusMessage: 'Module must belong to the task application' })
   }
   if (!componentId) return
-  const component = getItem('components', componentId)
+  const component = isUuid(componentId) ? await selectOne(exec, 'components', componentId) : undefined
   if (!component) {
     throw createError({ statusCode: 400, statusMessage: 'Component not found' })
   }
@@ -257,7 +354,49 @@ function assertTaskAssociations(
   }
 }
 
-export function createItem(collection: Collection, data: Item): Item {
+async function assertCommentTarget(exec: Executor, entityType: string, entityId: string) {
+  const collection = COMMENT_COLLECTIONS[entityType as keyof typeof COMMENT_COLLECTIONS]
+  if (!collection || !isUuid(entityId) || !(await selectOne(exec, collection, entityId))) {
+    throw createError({ statusCode: 400, statusMessage: `Invalid comment target: ${entityType} ${entityId}` })
+  }
+}
+
+function commentTargetColumns(entityType: string, entityId: string): Row {
+  return {
+    epicId: entityType === 'epic' ? entityId : null,
+    storyId: entityType === 'story' ? entityId : null,
+    taskId: entityType === 'task' ? entityId : null,
+  }
+}
+
+function dbValues(collection: Collection, values: Row): Row {
+  const out: Row = {}
+  for (const [key, value] of Object.entries(values)) {
+    if (key === 'documentIds') continue
+    if (key in COLUMNS[collection]) out[key] = value
+  }
+  return out
+}
+
+async function replaceStoryDocuments(exec: Executor, storyId: string, documentIds: unknown) {
+  await exec.delete(schema.storyDocuments).where(eq(schema.storyDocuments.storyId, storyId))
+  if (!Array.isArray(documentIds) || !documentIds.length) return
+  await exec.insert(schema.storyDocuments).values(
+    documentIds.map((documentId, position) => ({ storyId, documentId, position })),
+  )
+}
+
+async function snapshotReportVersion(exec: Executor, report: Row) {
+  await exec.insert(schema.reportVersions).values({
+    reportId: report.id,
+    version: report.version,
+    title: report.title,
+    content: report.content ?? '',
+    references: report.references ?? [],
+  })
+}
+
+export async function createItem(collection: Collection, data: Row): Promise<Row> {
   if (READ_ONLY_COLLECTIONS.has(collection)) {
     throw createError({ statusCode: 403, statusMessage: 'Report versions are read-only' })
   }
@@ -267,193 +406,242 @@ export function createItem(collection: Collection, data: Item): Item {
       throw createError({ statusCode: 400, statusMessage: `Field "${field}" is required` })
     }
   }
-  const item: Item = { ...pick(collection, data), id: randomUUID(), createdAt: new Date().toISOString() }
-  if (FIELDS[collection].includes('status') && !item.status) {
-    item.status = 'backlog'
-  }
+
+  const item: Row = { ...pick(collection, data), id: randomUUID(), createdAt: new Date() }
+  if (FIELDS[collection].includes('status') && !item.status) item.status = 'backlog'
   if (collection === 'stories') {
     if (!Array.isArray(item.documentIds)) item.documentIds = []
     if (item.sprintId === undefined) item.sprintId = null
-    if (item.sprintId) {
-      assertSprintAcceptsStories(item.sprintId)
-      assertStoryHasTasks(item.id)
-    }
   }
   if (collection === 'sprints') {
     if (typeof item.active !== 'boolean') item.active = false
-    if (item.active) assertNoOtherActiveSprint()
     item.endDate = deriveEndDate(item.startDate, item.duration)
-  }
-  if (collection === 'questions') {
-    assertProjectExists(item.projectId)
   }
   if (collection === 'tasks') {
     if (item.moduleId === undefined) item.moduleId = null
     if (item.componentId === undefined) item.componentId = null
-    assertTaskAssociations(item.applicationId, item.moduleId, item.componentId)
   }
-  if (collection === 'results') {
-    assertProjectExists(item.projectId)
-    const question = getItem('questions', item.questionId)
-    if (!question) {
-      throw createError({ statusCode: 400, statusMessage: 'Question not found' })
-    }
-    if (question.projectId !== item.projectId) {
-      throw createError({ statusCode: 400, statusMessage: 'Result project must match its question' })
-    }
-    if (item.references === undefined) item.references = []
-    assertReferencesAreStrings(item.references)
-  }
+  if (collection === 'results' && item.references === undefined) item.references = []
   if (collection === 'reports') {
-    assertProjectExists(item.projectId)
     if (item.content === undefined) item.content = ''
     if (typeof item.content !== 'string') {
       throw createError({ statusCode: 400, statusMessage: 'content must be text' })
     }
     if (item.references === undefined) item.references = []
-    assertValidReportReferences(item.projectId, item.references)
     item.version = 1
   }
-  load()[collection].push(item)
-  if (collection === 'reports') snapshotReportVersion(item)
-  save()
-  publishEvent(collection, 'created', item)
-  return item
-}
 
-export function updateItem(collection: Collection, id: string, data: Item): Item | undefined {
-  if (READ_ONLY_COLLECTIONS.has(collection)) {
-    throw createError({ statusCode: 403, statusMessage: 'Report versions are read-only' })
-  }
-  const item = getItem(collection, id)
-  if (!item) return undefined
-  const picked = pick(collection, data)
-  if (collection === 'sprints') {
-    if (picked.startDate !== undefined || picked.duration !== undefined) {
-      picked.endDate = deriveEndDate(picked.startDate ?? item.startDate, picked.duration ?? item.duration)
-    }
-    if (picked.active === true && item.active !== true) {
-      assertNoOtherActiveSprint(id)
-    }
-  }
-  if (collection === 'questions' && picked.projectId !== undefined) {
-    assertProjectExists(picked.projectId)
-  }
-  if (collection === 'tasks') {
-    if (picked.applicationId !== undefined && picked.applicationId !== item.applicationId) {
-      if (picked.moduleId === undefined) picked.moduleId = null
-      if (picked.componentId === undefined) picked.componentId = null
-    }
-    if (picked.moduleId === null && picked.componentId === undefined) {
-      picked.componentId = null
-    }
-    assertTaskAssociations(
-      picked.applicationId !== undefined ? picked.applicationId : item.applicationId,
-      picked.moduleId !== undefined ? picked.moduleId : item.moduleId,
-      picked.componentId !== undefined ? picked.componentId : item.componentId,
-    )
-  }
-  if (collection === 'stories' && picked.status !== undefined && picked.status !== 'backlog') {
-    const unassociated = load().tasks.some(task => task.storyId === id && !task.applicationId)
-    if (unassociated) {
-      throw createError({
-        statusCode: 409,
-        statusMessage: 'All tasks must have an application before this story can leave backlog',
-      })
-    }
-  }
-  if (collection === 'results') {
-    const projectId = picked.projectId ?? item.projectId
-    const questionId = picked.questionId ?? item.questionId
-    assertProjectExists(projectId)
-    const question = getItem('questions', questionId)
-    if (!question) {
-      throw createError({ statusCode: 400, statusMessage: 'Question not found' })
-    }
-    if (question.projectId !== projectId) {
-      throw createError({ statusCode: 400, statusMessage: 'Result project must match its question' })
-    }
-    if (picked.references !== undefined) assertReferencesAreStrings(picked.references)
-  }
-  if (collection === 'reports') {
-    const projectId = picked.projectId ?? item.projectId
-    assertProjectExists(projectId)
-    if (picked.content !== undefined && typeof picked.content !== 'string') {
-      throw createError({ statusCode: 400, statusMessage: 'content must be text' })
-    }
-    if (picked.references !== undefined) assertValidReportReferences(projectId, picked.references)
-  }
-  if (
-    collection === 'stories'
-    && picked.sprintId !== undefined && picked.sprintId !== null
-    && item.sprintId && picked.sprintId !== item.sprintId
-  ) {
-    throw createError({
-      statusCode: 409,
-      statusMessage: 'Story is already assigned to a sprint; remove it from that sprint first',
+  try {
+    const created = await getDb().transaction(async (tx: Executor) => {
+      if (collection === 'stories' && item.sprintId) {
+        await assertSprintAcceptsStories(tx, item.sprintId)
+        await assertStoryHasTasks(tx, item.id)
+      }
+      if (collection === 'sprints' && item.active) {
+        await assertNoOtherActiveSprint(tx, item.id)
+      }
+      if (collection === 'questions') {
+        await assertProjectExists(tx, item.projectId)
+      }
+      if (collection === 'tasks') {
+        await assertTaskAssociations(tx, item.applicationId, item.moduleId, item.componentId)
+      }
+      if (collection === 'results') {
+        await assertProjectExists(tx, item.projectId)
+        const question = isUuid(item.questionId) ? await selectOne(tx, 'questions', item.questionId) : undefined
+        if (!question) {
+          throw createError({ statusCode: 400, statusMessage: 'Question not found' })
+        }
+        if (question.projectId !== item.projectId) {
+          throw createError({ statusCode: 400, statusMessage: 'Result project must match its question' })
+        }
+        assertReferencesAreStrings(item.references)
+      }
+      if (collection === 'reports') {
+        await assertProjectExists(tx, item.projectId)
+        await assertValidReportReferences(tx, item.projectId, item.references)
+      }
+      if (collection === 'comments') {
+        await assertCommentTarget(tx, item.entityType, item.entityId)
+      }
+
+      const values = dbValues(collection, item)
+      if (collection === 'comments') Object.assign(values, commentTargetColumns(item.entityType, item.entityId))
+      const row = await insertRow(tx, collection, values)
+      if (collection === 'stories') await replaceStoryDocuments(tx, row.id, item.documentIds)
+      if (collection === 'reports') await snapshotReportVersion(tx, row)
+      return await serializeOne(tx, collection, row)
     })
+
+    publishEvent(collection, 'created', created)
+    return created
   }
-  if (
-    collection === 'stories'
-    && picked.sprintId !== undefined && picked.sprintId !== null
-    && picked.sprintId !== item.sprintId
-  ) {
-    assertSprintAcceptsStories(picked.sprintId)
-    assertStoryHasTasks(id)
+  catch (err) {
+    return mapDbError(err)
   }
-  const changes: Record<string, { from: any, to: any }> = {}
-  for (const [key, value] of Object.entries(picked)) {
-    if (item[key] !== value) changes[key] = { from: item[key] ?? null, to: value }
-  }
-  Object.assign(item, picked, { updatedAt: new Date().toISOString() })
-  if (collection === 'reports') {
-    item.version = (item.version ?? 0) + 1
-    if (item.content === undefined) item.content = ''
-    if (item.references === undefined) item.references = []
-    snapshotReportVersion(item)
-  }
-  save()
-  publishEvent(collection, 'updated', item, changes)
-  return item
 }
 
-function removeItem(collection: Collection, id: string): boolean {
-  const data = load()
-  const index = data[collection].findIndex(item => item.id === id)
-  if (index === -1) return false
-  data[collection].splice(index, 1)
-  for (const child of CHILDREN[collection] ?? []) {
-    for (const orphan of data[child.collection].filter(item => item[child.key] === id)) {
-      removeItem(child.collection, orphan.id)
-    }
-  }
-  const commentType = COMMENTED[collection]
-  if (commentType) {
-    data.comments = data.comments.filter(
-      comment => !(comment.entityType === commentType && comment.entityId === id),
-    )
-  }
-  if (collection === 'sprints') {
-    // Unlike structural references, a dangling sprintId would corrupt the
-    // board's sprint/unscheduled filters, so it is pruned on delete.
-    for (const story of data.stories) {
-      if (story.sprintId === id) story.sprintId = null
-    }
-  }
-  return true
-}
-
-export function deleteItem(collection: Collection, id: string): boolean {
+export async function updateItem(collection: Collection, id: string, data: Row): Promise<Row | undefined> {
   if (READ_ONLY_COLLECTIONS.has(collection)) {
     throw createError({ statusCode: 403, statusMessage: 'Report versions are read-only' })
   }
-  const removed = removeItem(collection, id)
-  if (removed) save()
-  return removed
+  if (!isUuid(id)) return undefined
+
+  const picked = pick(collection, data)
+
+  try {
+    const outcome = await getDb().transaction(async (tx: Executor) => {
+      const before = await selectOneForUpdate(tx, collection, id)
+      if (!before) return undefined
+      const beforeSerialized = await serializeOne(tx, collection, before)
+
+      const values: Row = dbValues(collection, picked)
+      let documentIds: unknown
+
+      if (collection === 'stories' && picked.documentIds !== undefined) {
+        documentIds = picked.documentIds
+      }
+      if (collection === 'sprints') {
+        if (picked.startDate !== undefined || picked.duration !== undefined) {
+          values.endDate = deriveEndDate(picked.startDate ?? before.startDate, picked.duration ?? before.duration)
+        }
+        if (picked.active === true && before.active !== true) {
+          await assertNoOtherActiveSprint(tx, id)
+        }
+      }
+      if (collection === 'questions' && picked.projectId !== undefined) {
+        await assertProjectExists(tx, picked.projectId)
+      }
+      if (collection === 'tasks') {
+        if (picked.applicationId !== undefined && picked.applicationId !== before.applicationId) {
+          if (picked.moduleId === undefined) {
+            picked.moduleId = null
+            values.moduleId = null
+          }
+          if (picked.componentId === undefined) {
+            picked.componentId = null
+            values.componentId = null
+          }
+        }
+        if (picked.moduleId === null && picked.componentId === undefined) {
+          picked.componentId = null
+          values.componentId = null
+        }
+        await assertTaskAssociations(
+          tx,
+          picked.applicationId !== undefined ? picked.applicationId : before.applicationId,
+          picked.moduleId !== undefined ? picked.moduleId : before.moduleId,
+          picked.componentId !== undefined ? picked.componentId : before.componentId,
+        )
+      }
+      if (collection === 'stories' && picked.status !== undefined && picked.status !== 'backlog') {
+        const [unassociated] = await tx.select({ id: schema.tasks.id }).from(schema.tasks)
+          .where(and(eq(schema.tasks.storyId, id), isNull(schema.tasks.applicationId)))
+          .limit(1)
+        if (unassociated) {
+          throw createError({
+            statusCode: 409,
+            statusMessage: 'All tasks must have an application before this story can leave backlog',
+          })
+        }
+      }
+      if (collection === 'results') {
+        const projectId = picked.projectId ?? before.projectId
+        const questionId = picked.questionId ?? before.questionId
+        await assertProjectExists(tx, projectId)
+        const question = isUuid(questionId) ? await selectOne(tx, 'questions', questionId) : undefined
+        if (!question) {
+          throw createError({ statusCode: 400, statusMessage: 'Question not found' })
+        }
+        if (question.projectId !== projectId) {
+          throw createError({ statusCode: 400, statusMessage: 'Result project must match its question' })
+        }
+        if (picked.references !== undefined) assertReferencesAreStrings(picked.references)
+      }
+      if (collection === 'reports') {
+        const projectId = picked.projectId ?? before.projectId
+        await assertProjectExists(tx, projectId)
+        if (picked.content !== undefined && typeof picked.content !== 'string') {
+          throw createError({ statusCode: 400, statusMessage: 'content must be text' })
+        }
+        if (picked.references !== undefined) {
+          await assertValidReportReferences(tx, projectId, picked.references)
+        }
+      }
+      if (collection === 'comments' && (picked.entityType !== undefined || picked.entityId !== undefined)) {
+        const entityType = picked.entityType ?? before.entityType
+        const entityId = picked.entityId ?? before.entityId
+        await assertCommentTarget(tx, entityType, entityId)
+        Object.assign(values, commentTargetColumns(entityType, entityId))
+      }
+      if (
+        collection === 'stories'
+        && picked.sprintId !== undefined && picked.sprintId !== null
+        && before.sprintId && picked.sprintId !== before.sprintId
+      ) {
+        throw createError({
+          statusCode: 409,
+          statusMessage: 'Story is already assigned to a sprint; remove it from that sprint first',
+        })
+      }
+      if (
+        collection === 'stories'
+        && picked.sprintId !== undefined && picked.sprintId !== null
+        && picked.sprintId !== before.sprintId
+      ) {
+        await assertSprintAcceptsStories(tx, picked.sprintId)
+        await assertStoryHasTasks(tx, id)
+      }
+
+      const changes: Record<string, { from: any, to: any }> = {}
+      for (const [key, value] of Object.entries(picked)) {
+        const previous = beforeSerialized[key] ?? null
+        const same = Array.isArray(value)
+          ? JSON.stringify(previous) === JSON.stringify(value)
+          : previous === value
+        if (!same) changes[key] = { from: previous, to: value }
+      }
+
+      values.updatedAt = new Date()
+      if (collection === 'reports') {
+        values.version = sql`${schema.reports.version} + 1`
+      }
+      const row = await updateRow(tx, collection, id, values)
+      if (!row) return undefined
+      if (collection === 'stories' && documentIds !== undefined) {
+        await replaceStoryDocuments(tx, id, documentIds)
+      }
+      if (collection === 'reports') {
+        await snapshotReportVersion(tx, row)
+      }
+      const updated = await serializeOne(tx, collection, row)
+      return { updated, changes }
+    })
+
+    if (!outcome) return undefined
+    publishEvent(collection, 'updated', outcome.updated, outcome.changes)
+    return outcome.updated
+  }
+  catch (err) {
+    return mapDbError(err)
+  }
 }
 
-function pick(collection: Collection, data: Item): Item {
-  const out: Item = {}
+export async function deleteItem(collection: Collection, id: string): Promise<boolean> {
+  if (READ_ONLY_COLLECTIONS.has(collection)) {
+    throw createError({ statusCode: 403, statusMessage: 'Report versions are read-only' })
+  }
+  if (!isUuid(id)) return false
+  try {
+    return await deleteRow(getDb(), collection, id)
+  }
+  catch (err) {
+    return mapDbError(err)
+  }
+}
+
+function pick(collection: Collection, data: Row): Row {
+  const out: Row = {}
   for (const field of FIELDS[collection]) {
     if (data[field] !== undefined) {
       out[field] = data[field]

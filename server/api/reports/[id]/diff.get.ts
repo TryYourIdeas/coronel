@@ -1,8 +1,8 @@
 import { diffLines, diffReferences } from '../../../../shared/reports'
 
-export default defineEventHandler((event) => {
+export default defineEventHandler(async (event) => {
   const reportId = getRouterParam(event, 'id') ?? ''
-  const report = getItem('reports', reportId)
+  const report = await getItem('reports', reportId)
   if (!report) {
     throw createError({ statusCode: 404, statusMessage: 'Report not found' })
   }
@@ -14,7 +14,7 @@ export default defineEventHandler((event) => {
     throw createError({ statusCode: 400, statusMessage: 'from and to versions are required' })
   }
 
-  const versions = listItems('reportVersions', { reportId })
+  const versions = await listItems('reportVersions', { reportId })
   const resolve = (value: string) =>
     versions.find(version => version.id === value)
     ?? versions.find(version => String(version.version) === value)

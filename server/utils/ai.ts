@@ -126,7 +126,7 @@ export function buildSystemPrompt(context: AiContext, toolNames: string[]): stri
   return composeAiChatPrompt(context, toolNames, loadAiChatBody(), STATUSES)
 }
 
-export function executeTool(name: string, input: Record<string, any>, context: AiContext, actions: AiActions): string {
+export async function executeTool(name: string, input: Record<string, any>, context: AiContext, actions: AiActions): Promise<string> {
   try {
     switch (name) {
       case 'update_entity': {
@@ -134,14 +134,14 @@ export function executeTool(name: string, input: Record<string, any>, context: A
         if (!EDITABLE_COLLECTIONS.includes(collection)) {
           return JSON.stringify({ error: 'collection must be one of: epics, stories, tasks' })
         }
-        if (typeof input.id !== 'string' || !getItem(collection, input.id)) {
+        if (typeof input.id !== 'string' || !(await getItem(collection, input.id))) {
           return JSON.stringify({ error: `${collection} with id "${input.id}" not found` })
         }
         const fields: Record<string, any> = {}
         for (const key of ['title', 'description', 'status'] as const) {
           if (input[key] !== undefined) fields[key] = input[key]
         }
-        const updated = updateItem(collection, input.id, fields)
+        const updated = await updateItem(collection, input.id, fields)
         actions.dataChanges.push(`Updated ${collection.replace(/s$/, '')} "${updated!.title}"`)
         return JSON.stringify({ ok: true, entity: updated })
       }
@@ -154,33 +154,33 @@ export function executeTool(name: string, input: Record<string, any>, context: A
         if (!productId) {
           return JSON.stringify({ error: 'product_id is required when not on a product page' })
         }
-        if (!getItem('products', productId)) {
+        if (!(await getItem('products', productId))) {
           return JSON.stringify({ error: `product_id must reference an existing product ("${productId}" not found)` })
         }
-        const epic = createItem('epics', { productId, title, description: input.description ?? '' })
+        const epic = await createItem('epics', { productId, title, description: input.description ?? '' })
         actions.dataChanges.push(`Created epic "${epic.title}"`)
         return JSON.stringify({ ok: true, epic })
       }
       case 'create_story': {
         const epicId = input.epic_id || (context.kind === 'epic' ? context.entity?.id : null)
-        if (!epicId || !getItem('epics', epicId)) {
+        if (!epicId || !(await getItem('epics', epicId))) {
           return JSON.stringify({ error: 'epic_id is required and must reference an existing epic' })
         }
-        const story = createItem('stories', { epicId, title: input.title, description: input.description ?? '' })
+        const story = await createItem('stories', { epicId, title: input.title, description: input.description ?? '' })
         actions.dataChanges.push(`Created story "${story.title}"`)
         return JSON.stringify({ ok: true, story })
       }
       case 'create_task': {
         const storyId = input.story_id || (context.kind === 'story' ? context.entity?.id : null)
-        if (!storyId || !getItem('stories', storyId)) {
+        if (!storyId || !(await getItem('stories', storyId))) {
           return JSON.stringify({ error: 'story_id is required and must reference an existing story' })
         }
-        const parentStory = getItem('stories', storyId)
+        const parentStory = await getItem('stories', storyId)
         const applicationId = input.application_id || parentStory.applicationId
         if (!applicationId) {
           return JSON.stringify({ error: 'The story has no application; assign one before creating tasks' })
         }
-        const task = createItem('tasks', {
+        const task = await createItem('tasks', {
           storyId,
           applicationId,
           title: input.title,

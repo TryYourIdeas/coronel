@@ -10,11 +10,16 @@
     "preview": "nuxt preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "db:generate": "drizzle-kit generate",
+    "db:check": "drizzle-kit check",
+    "db:migrate": "node --env-file-if-exists=.env scripts/migrate.ts",
+    "db:import": "node --env-file-if-exists=.env scripts/import-json.ts",
     "postinstall": "nuxt prepare"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "drizzle-orm": "0.45.4",
     "mqtt": "5.16.1",
     "nuxt": "^4.7.0",
     "pg": "8.23.1",
@@ -24,6 +29,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "drizzle-kit": "0.31.11",
     "vitest": "5.1.2"
   }
 }

@@ -1,5 +1,9 @@
 # Technology Architecture — Coronel Planner (Next)
 
+> **Superseded** for persistence: planning data moved to PostgreSQL with
+> Drizzle ORM. See `../current/technology-architecture.md` for the as-built
+> design; the remaining planned technology changes are still future work.
+
 TOGAF architecture domain: **Technology**. This document describes the
 *planned changes* to the technology architecture; the as-built state remains in
 `../current/technology-architecture.md`. Companion change documents in this
