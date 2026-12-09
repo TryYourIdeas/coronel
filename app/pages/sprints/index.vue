@@ -113,7 +113,7 @@ function openStory(story: BoardStory) {
     <p v-if="error" class="error-message" role="alert">{{ error }}</p>
 
     <h2>Planning board</h2>
-    <p class="muted">Drag stories from the backlog onto a sprint to assign them. The active sprint and every sprint that has not finished yet are shown.</p>
+    <p class="muted">Drag stories that have at least one task from the backlog onto a sprint to assign them. The active sprint and every sprint that has not finished yet are shown.</p>
     <div class="board">
       <div
         v-for="column in planningBoard?.columns ?? []"
@@ -140,7 +140,8 @@ function openStory(story: BoardStory) {
             :key="story.id"
             :story="story"
             :class="{ 'kanban-card--dragging': dragStoryId === story.id }"
-            :draggable="column.kind === 'backlog'"
+            :draggable="column.kind === 'backlog' && story.taskTotal > 0"
+            :title="column.kind === 'backlog' && !story.taskTotal ? 'Add at least one task before planning this story' : undefined"
             @dragstart="onDragStart(story, $event)"
             @dragend="onDragEnd"
             @open="openStory"

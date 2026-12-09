@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Epic, Sprint, Story } from '~~/shared/types'
+import type { Epic, Sprint, Story, Task } from '~~/shared/types'
 import { SPRINT_DURATIONS, deriveEndDate, durationLabel, isValidSprintDate, sprintHasEnded } from '~~/shared/sprints'
 import type { SprintDuration } from '~~/shared/sprints'
 
@@ -7,6 +7,7 @@ const sprintId = useRoute().params.id as string
 
 const { data: sprint, refresh: refreshSprint } = await useFetch<Sprint>(`/api/sprints/${sprintId}`)
 const { data: allStories, refresh: refreshStories } = await useFetch<Story[]>('/api/stories')
+const { data: allTasks } = await useFetch<Task[]>('/api/tasks')
 const { data: epics } = await useFetch<Epic[]>('/api/epics')
 
 const epicTitle = (epicId?: string) => epics.value?.find(epic => epic.id === epicId)?.title
@@ -15,7 +16,9 @@ const sprintStories = computed(() =>
   (allStories.value ?? []).filter(story => story.sprintId === sprintId),
 )
 const unassignedStories = computed(() =>
-  (allStories.value ?? []).filter(story => !story.sprintId),
+  (allStories.value ?? []).filter(story =>
+    !story.sprintId && (allTasks.value ?? []).some(task => task.storyId === story.id),
+  ),
 )
 
 const form = reactive({ goal: '', startDate: '', duration: 'one_week' as SprintDuration })
@@ -154,7 +157,7 @@ async function removeStory(storyId: string) {
     <p v-if="ended" class="muted">This sprint ended on {{ sprint.endDate }}; stories can no longer be added.</p>
     <form v-else class="card form-grid" @submit.prevent="addStory">
       <label>
-        Add unassigned story
+        Add unassigned story with tasks
         <select v-model="selectedStoryId">
           <option value="" disabled>— Select a story —</option>
           <option v-for="story in unassignedStories" :key="story.id" :value="story.id">
