@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { Application, AppModule, Product } from '~~/shared/types'
+import { validateRepositoryUrl } from '~~/shared/validation'
 
 const applicationId = useRoute().params.id as string
 
-const { data: application } = await useFetch<Application>(`/api/applications/${applicationId}`)
+const { data: application, refresh: refreshApplication } = await useFetch<Application>(`/api/applications/${applicationId}`)
 const { data: product } = await useAsyncData(
   `application-product-${applicationId}`,
   () => (application.value?.productId ? $fetch<Product>(`/api/products/${application.value.productId}`) : null),
@@ -12,6 +13,34 @@ const { data: product } = await useAsyncData(
 const { data: modules, refresh } = await useFetch<AppModule[]>('/api/modules', { query: { applicationId } })
 
 const form = reactive({ name: '', description: '' })
+
+const repositoryForm = reactive({ repositoryUrl: '' })
+const repositoryError = ref('')
+watchEffect(() => {
+  if (application.value) {
+    repositoryForm.repositoryUrl = application.value.repositoryUrl ?? ''
+  }
+})
+
+async function saveRepository() {
+  const url = repositoryForm.repositoryUrl.trim()
+  const problem = validateRepositoryUrl(url)
+  if (problem) {
+    repositoryError.value = problem
+    return
+  }
+  repositoryError.value = ''
+  try {
+    await $fetch(`/api/applications/${applicationId}`, {
+      method: 'PUT',
+      body: { repositoryUrl: url },
+    })
+    await refreshApplication()
+  }
+  catch (err: any) {
+    repositoryError.value = err?.data?.statusMessage ?? err?.message ?? 'Failed to save the repository URL'
+  }
+}
 
 async function addModule() {
   if (!form.name.trim()) return
@@ -44,6 +73,25 @@ async function removeModule(id: string) {
       <span class="muted">Application</span>
     </div>
     <p v-if="application.description" class="muted">{{ application.description }}</p>
+
+    <h2>Repository</h2>
+    <form class="card form-grid" @submit.prevent="saveRepository">
+      <label>
+        GitHub repository URL
+        <input v-model="repositoryForm.repositoryUrl" placeholder="https://github.com/owner/repository">
+      </label>
+      <div class="section-actions">
+        <button type="submit">Save repository URL</button>
+        <a
+          v-if="application.repositoryUrl"
+          :href="application.repositoryUrl"
+          target="_blank"
+          rel="noopener"
+          class="button-link secondary"
+        >Open repository</a>
+      </div>
+      <p v-if="repositoryError" class="error-message" role="alert">{{ repositoryError }}</p>
+    </form>
 
     <h2>Modules</h2>
     <form class="card" @submit.prevent="addModule">

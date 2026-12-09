@@ -124,7 +124,35 @@ async function toggleDocument(docId: string) {
   await patchStory({ documentIds: next })
 }
 
-const taskForm = reactive({ title: '', description: '' })
+const taskForm = reactive({
+  title: '',
+  description: '',
+  applicationId: '',
+  moduleId: '',
+  componentId: '',
+})
+const taskFormError = ref('')
+const taskModules = ref<AppModule[]>([])
+const taskComponents = ref<ComponentRecord[]>([])
+
+const applicationName = (applicationId?: string | null) =>
+  (applications.value ?? []).find(app => app.id === applicationId)?.name ?? applicationId ?? ''
+
+async function onTaskApplicationChange() {
+  taskForm.moduleId = ''
+  taskForm.componentId = ''
+  taskComponents.value = []
+  taskModules.value = taskForm.applicationId
+    ? await $fetch<AppModule[]>('/api/modules', { query: { applicationId: taskForm.applicationId } })
+    : []
+}
+
+async function onTaskModuleChange() {
+  taskForm.componentId = ''
+  taskComponents.value = taskForm.moduleId
+    ? await $fetch<ComponentRecord[]>('/api/components', { query: { moduleId: taskForm.moduleId } })
+    : []
+}
 
 const { setAiContext, clearAiContext } = useAiContext()
 const aiContextData = {
@@ -141,9 +169,31 @@ onUnmounted(() => clearAiContext(aiContextData))
 
 async function addTask() {
   if (!taskForm.title.trim()) return
-  await $fetch('/api/tasks', { method: 'POST', body: { ...taskForm, title: taskForm.title.trim(), storyId } })
-  Object.assign(taskForm, { title: '', description: '' })
-  await refreshTasks()
+  if (!taskForm.applicationId) {
+    taskFormError.value = 'Select the application this task modifies'
+    return
+  }
+  taskFormError.value = ''
+  try {
+    await $fetch('/api/tasks', {
+      method: 'POST',
+      body: {
+        storyId,
+        title: taskForm.title.trim(),
+        description: taskForm.description.trim(),
+        applicationId: taskForm.applicationId,
+        moduleId: taskForm.moduleId || null,
+        componentId: taskForm.componentId || null,
+      },
+    })
+    Object.assign(taskForm, { title: '', description: '', applicationId: '', moduleId: '', componentId: '' })
+    taskModules.value = []
+    taskComponents.value = []
+    await refreshTasks()
+  }
+  catch (err: any) {
+    taskFormError.value = err?.data?.statusMessage ?? err?.message ?? 'Failed to create the task'
+  }
 }
 
 async function removeTask(id: string) {
@@ -276,6 +326,30 @@ async function removeTask(id: string) {
         Description
         <textarea v-model="taskForm.description" placeholder="Short description" />
       </label>
+      <label>
+        Application (required)
+        <select v-model="taskForm.applicationId" @change="onTaskApplicationChange">
+          <option value="" disabled>
+            Select an application
+          </option>
+          <option v-for="app in applications ?? []" :key="app.id" :value="app.id">{{ app.name }}</option>
+        </select>
+      </label>
+      <label>
+        Module (optional)
+        <select v-model="taskForm.moduleId" :disabled="!taskForm.applicationId" @change="onTaskModuleChange">
+          <option value="">— None —</option>
+          <option v-for="mod in taskModules" :key="mod.id" :value="mod.id">{{ mod.name }}</option>
+        </select>
+      </label>
+      <label>
+        Component (optional)
+        <select v-model="taskForm.componentId" :disabled="!taskForm.moduleId">
+          <option value="">— None —</option>
+          <option v-for="component in taskComponents" :key="component.id" :value="component.id">{{ component.name }}</option>
+        </select>
+      </label>
+      <p v-if="taskFormError" class="error-message" role="alert">{{ taskFormError }}</p>
       <div class="section-actions">
         <button type="submit">Add task</button>
       </div>
@@ -285,6 +359,8 @@ async function removeTask(id: string) {
         <div class="grow column-stack">
           <NuxtLink :to="`/tasks/${task.id}`"><strong>{{ task.title }}</strong></NuxtLink>
           <span v-if="task.description" class="muted">{{ task.description }}</span>
+          <span v-if="task.applicationId" class="muted">App: {{ applicationName(task.applicationId) }}</span>
+          <span v-else class="badge status--cancelled" title="This task has no application">No application</span>
         </div>
         <StatusSelect :status="task.status" collection="tasks" :id="task.id" @updated="refreshTasks" />
         <button class="danger" title="Delete task" @click="removeTask(task.id)">Delete</button>

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 // Explicit (not Nitro auto-import) so the store stays importable from unit tests.
 import { publishEvent } from './events'
 import { SPRINT_DURATIONS, deriveEndDate, isValidSprintDate, sprintHasEnded } from '../../shared/sprints'
-import { validateDescription } from '../../shared/validation'
+import { validateDescription, validateRepositoryUrl } from '../../shared/validation'
 
 export const COLLECTIONS = [
   'products',
@@ -32,12 +32,12 @@ type DB = Record<Collection, Item[]>
 export const FIELDS: Record<Collection, string[]> = {
   products: ['name', 'description'],
   documents: ['productId', 'name', 'type', 'url', 'notes'],
-  applications: ['productId', 'name', 'description'],
+  applications: ['productId', 'name', 'description', 'repositoryUrl'],
   modules: ['applicationId', 'name', 'description'],
   components: ['moduleId', 'name', 'description'],
   epics: ['productId', 'title', 'description', 'status'],
   stories: ['epicId', 'title', 'description', 'status', 'applicationId', 'moduleId', 'componentId', 'documentIds', 'sprintId'],
-  tasks: ['storyId', 'title', 'description', 'status'],
+  tasks: ['storyId', 'title', 'description', 'status', 'applicationId', 'moduleId', 'componentId'],
   sprints: ['goal', 'startDate', 'duration', 'active'],
   comments: ['entityType', 'entityId', 'author', 'text'],
   projects: ['name', 'description', 'owner'],
@@ -55,7 +55,7 @@ export const REQUIRED: Record<Collection, string[]> = {
   components: ['moduleId', 'name'],
   epics: ['productId', 'title'],
   stories: ['epicId', 'title'],
-  tasks: ['storyId', 'title'],
+  tasks: ['storyId', 'title', 'applicationId'],
   sprints: ['goal', 'startDate', 'duration'],
   comments: ['entityType', 'entityId', 'author', 'text'],
   projects: ['name'],
@@ -223,6 +223,40 @@ function snapshotReportVersion(report: Item) {
   })
 }
 
+function assertTaskAssociations(
+  applicationId: string | null | undefined,
+  moduleId: string | null | undefined,
+  componentId: string | null | undefined,
+) {
+  if (!applicationId) {
+    throw createError({ statusCode: 400, statusMessage: 'Application is required' })
+  }
+  if (!getItem('applications', applicationId)) {
+    throw createError({ statusCode: 400, statusMessage: 'Application not found' })
+  }
+  if (!moduleId) {
+    if (componentId) {
+      throw createError({ statusCode: 400, statusMessage: 'Component requires a module' })
+    }
+    return
+  }
+  const appModule = getItem('modules', moduleId)
+  if (!appModule) {
+    throw createError({ statusCode: 400, statusMessage: 'Module not found' })
+  }
+  if (appModule.applicationId !== applicationId) {
+    throw createError({ statusCode: 400, statusMessage: 'Module must belong to the task application' })
+  }
+  if (!componentId) return
+  const component = getItem('components', componentId)
+  if (!component) {
+    throw createError({ statusCode: 400, statusMessage: 'Component not found' })
+  }
+  if (component.moduleId !== moduleId) {
+    throw createError({ statusCode: 400, statusMessage: 'Component must belong to the task module' })
+  }
+}
+
 export function createItem(collection: Collection, data: Item): Item {
   if (READ_ONLY_COLLECTIONS.has(collection)) {
     throw createError({ statusCode: 403, statusMessage: 'Report versions are read-only' })
@@ -252,6 +286,11 @@ export function createItem(collection: Collection, data: Item): Item {
   }
   if (collection === 'questions') {
     assertProjectExists(item.projectId)
+  }
+  if (collection === 'tasks') {
+    if (item.moduleId === undefined) item.moduleId = null
+    if (item.componentId === undefined) item.componentId = null
+    assertTaskAssociations(item.applicationId, item.moduleId, item.componentId)
   }
   if (collection === 'results') {
     assertProjectExists(item.projectId)
@@ -299,6 +338,29 @@ export function updateItem(collection: Collection, id: string, data: Item): Item
   }
   if (collection === 'questions' && picked.projectId !== undefined) {
     assertProjectExists(picked.projectId)
+  }
+  if (collection === 'tasks') {
+    if (picked.applicationId !== undefined && picked.applicationId !== item.applicationId) {
+      if (picked.moduleId === undefined) picked.moduleId = null
+      if (picked.componentId === undefined) picked.componentId = null
+    }
+    if (picked.moduleId === null && picked.componentId === undefined) {
+      picked.componentId = null
+    }
+    assertTaskAssociations(
+      picked.applicationId !== undefined ? picked.applicationId : item.applicationId,
+      picked.moduleId !== undefined ? picked.moduleId : item.moduleId,
+      picked.componentId !== undefined ? picked.componentId : item.componentId,
+    )
+  }
+  if (collection === 'stories' && picked.status !== undefined && picked.status !== 'backlog') {
+    const unassociated = load().tasks.some(task => task.storyId === id && !task.applicationId)
+    if (unassociated) {
+      throw createError({
+        statusCode: 409,
+        statusMessage: 'All tasks must have an application before this story can leave backlog',
+      })
+    }
   }
   if (collection === 'results') {
     const projectId = picked.projectId ?? item.projectId
@@ -408,6 +470,10 @@ function pick(collection: Collection, data: Item): Item {
   const descriptionProblem = validateDescription(out.description)
   if (descriptionProblem) {
     throw createError({ statusCode: 400, statusMessage: descriptionProblem })
+  }
+  const repositoryProblem = validateRepositoryUrl(out.repositoryUrl)
+  if (repositoryProblem) {
+    throw createError({ statusCode: 400, statusMessage: repositoryProblem })
   }
   if (out.documentIds !== undefined && !Array.isArray(out.documentIds)) {
     throw createError({ statusCode: 400, statusMessage: 'documentIds must be an array' })

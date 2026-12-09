@@ -175,7 +175,17 @@ export function executeTool(name: string, input: Record<string, any>, context: A
         if (!storyId || !getItem('stories', storyId)) {
           return JSON.stringify({ error: 'story_id is required and must reference an existing story' })
         }
-        const task = createItem('tasks', { storyId, title: input.title, description: input.description ?? '' })
+        const parentStory = getItem('stories', storyId)
+        const applicationId = input.application_id || parentStory.applicationId
+        if (!applicationId) {
+          return JSON.stringify({ error: 'The story has no application; assign one before creating tasks' })
+        }
+        const task = createItem('tasks', {
+          storyId,
+          applicationId,
+          title: input.title,
+          description: input.description ?? '',
+        })
         actions.dataChanges.push(`Created task "${task.title}"`)
         return JSON.stringify({ ok: true, task })
       }

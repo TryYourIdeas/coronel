@@ -25,14 +25,14 @@ source code are addressed in `technology-architecture.md`.
 
 ### 3.1 Entity catalog
 
-Ten collections, grouped into four domains:
+Fifteen collections, grouped into four domains:
 
 **Structural decomposition** (how a product's codebase is organized):
 
 | Entity | Key attributes | Relationships |
 | --- | --- | --- |
 | Product | name, description, createdAt | root; parent of Document, Application, Epic |
-| Application | productId, name, description | child of Product; parent of Module |
+| Application | productId, name, description, repositoryUrl? | child of Product; parent of Module |
 | Module | applicationId, name, description | child of Application; parent of Component |
 | Component | moduleId, name, description | child of Module |
 
@@ -42,7 +42,7 @@ Ten collections, grouped into four domains:
 | --- | --- | --- |
 | Epic | productId, title, description, status | child of Product; parent of Story |
 | Story | epicId, title, description, status, applicationId?, moduleId?, componentId?, documentIds[], sprintId? | child of Epic; parent of Task; optional refs to structure, Documents and Sprint |
-| Task | storyId, title, description, status | child of Story |
+| Task | storyId, title, description, status, applicationId (required), moduleId?, componentId? | child of Story; references the Application it modifies (required) plus an optional Module and Component from that application |
 | Sprint | goal, startDate (`YYYY-MM-DD`), duration (`one_day` \| `one_week` \| `two_weeks` \| `three_weeks` \| `one_month`), endDate (derived, inclusive), active (boolean) | global (not product-scoped); referenced by Story.sprintId; at most one sprint active at a time |
 
 **Collaboration**:
@@ -162,6 +162,9 @@ Enforced today:
 - **Report versioning**: creating a report stores version 1 and every update stores the next version; `version` is server-managed and excluded from client input. Version snapshots are immutable: create/update/delete on `reportVersions` is rejected with 403 (internal cascades bypass the guard).
 - **Research references**: a report reference must point at an existing result in the same project whose question matches; result text must be non-empty and its references an array of strings. Projects, questions and reports require an existing parent on create and update.
 - **Required fields on update**: setting a required field to a blank value is rejected with 400 (this is how an empty Epic title is blocked), in addition to the create-time checks.
+- **Task application traceability**: every task must reference an existing application; an optional module must belong to that application and an optional component must belong to that module. Changing the application clears module/component unless new compatible values are sent in the same write.
+- **Stories with unassociated tasks stay in backlog**: moving a story to any status other than `backlog` is rejected with 409 while one of its tasks has no application (legacy records).
+- Application `repositoryUrl` is optional but must be an `http(s)` URL (`validateRepositoryUrl` in `shared/validation.ts`, shared by store and editors).
 - `documentIds` must be an array.
 - Cascade deletion prevents orphaned ownership chains.
 - Corrupt data file fails the request loudly instead of resetting the DB.

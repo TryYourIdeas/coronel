@@ -139,6 +139,13 @@ for (const [slug, entity] of Object.entries(ENTITIES)) {
         title: z.string().min(1).describe(`Title of the new ${entity.noun}`),
         description: z.string().optional().describe('Optional description, for example acceptance criteria'),
         status: statusSchema.optional().describe('Optional initial status; the API defaults to backlog'),
+        ...(entity.collection === 'tasks'
+          ? {
+              applicationId: z.string().optional().describe('Application the task modifies; defaults to the story application'),
+              moduleId: z.string().optional().describe('Optional module within the application'),
+              componentId: z.string().optional().describe('Optional component within the module'),
+            }
+          : {}),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     }, async (args: Record<string, any>) => {
@@ -154,6 +161,15 @@ for (const [slug, entity] of Object.entries(ENTITIES)) {
       const body: Record<string, unknown> = { [parent.query]: parentId, title: args.title }
       if (args.description !== undefined) body.description = args.description
       if (args.status !== undefined) body.status = args.status
+      if (entity.collection === 'tasks') {
+        for (const field of ['applicationId', 'moduleId', 'componentId']) {
+          if (args[field] !== undefined) body[field] = args[field]
+        }
+        if (body.applicationId === undefined) {
+          const parentStory = await api(`/stories/${encodeURIComponent(parentId)}`) as any
+          if (parentStory?.applicationId) body.applicationId = parentStory.applicationId
+        }
+      }
       return json(await api(`/${entity.collection}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -172,15 +188,25 @@ for (const [slug, entity] of Object.entries(ENTITIES)) {
       title: z.string().min(1).optional().describe('New title'),
       description: z.string().optional().describe('New description'),
       status: statusSchema.optional().describe('New status'),
+      ...(entity.collection === 'tasks'
+        ? {
+            applicationId: z.string().optional().describe('Application the task modifies'),
+            moduleId: z.string().optional().describe('Optional module within the application'),
+            componentId: z.string().optional().describe('Optional component within the module'),
+          }
+        : {}),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   }, async (args: Record<string, any>) => {
     const body: Record<string, unknown> = {}
-    for (const field of ['title', 'description', 'status']) {
+    const fields = entity.collection === 'tasks'
+      ? ['title', 'description', 'status', 'applicationId', 'moduleId', 'componentId']
+      : ['title', 'description', 'status']
+    for (const field of fields) {
       if (args[field] !== undefined) body[field] = args[field]
     }
     if (Object.keys(body).length === 0) {
-      throw new Error('At least one of title, description or status is required')
+      throw new Error(`At least one of ${fields.join(', ')} is required`)
     }
     return json(await api(`/${entity.collection}/${encodeURIComponent(args[entity.idArg])}`, {
       method: 'PUT',
