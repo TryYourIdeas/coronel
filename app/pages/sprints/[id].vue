@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Epic, Sprint, Story } from '~~/shared/types'
-import { SPRINT_DURATIONS, deriveEndDate, durationLabel, isValidSprintDate } from '~~/shared/sprints'
+import { SPRINT_DURATIONS, deriveEndDate, durationLabel, isValidSprintDate, sprintHasEnded } from '~~/shared/sprints'
 import type { SprintDuration } from '~~/shared/sprints'
 
 const sprintId = useRoute().params.id as string
@@ -30,6 +30,9 @@ watchEffect(() => {
 const previewEnd = computed(() =>
   isValidSprintDate(form.startDate) ? deriveEndDate(form.startDate, form.duration) : null,
 )
+
+const today = new Date().toISOString().slice(0, 10)
+const ended = computed(() => !!sprint.value && sprintHasEnded(sprint.value.endDate, today))
 
 const error = ref('')
 
@@ -111,6 +114,7 @@ async function removeStory(storyId: string) {
     <div class="page-header">
       <h1>{{ sprint.goal }}</h1>
       <span v-if="sprint.active" class="badge status--in_progress">Active</span>
+      <span v-if="ended" class="badge status--backlog">Ended</span>
       <button class="secondary" @click="toggleActive">
         {{ sprint.active ? 'Deactivate' : 'Activate' }}
       </button>
@@ -147,7 +151,8 @@ async function removeStory(storyId: string) {
     </form>
 
     <h2>Stories in this sprint</h2>
-    <form class="card form-grid" @submit.prevent="addStory">
+    <p v-if="ended" class="muted">This sprint ended on {{ sprint.endDate }}; stories can no longer be added.</p>
+    <form v-else class="card form-grid" @submit.prevent="addStory">
       <label>
         Add unassigned story
         <select v-model="selectedStoryId">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SPRINT_DURATIONS, deriveEndDate, durationLabel, isValidSprintDate, sprintDateRange } from '../shared/sprints'
+import { SPRINT_DURATIONS, deriveEndDate, durationLabel, isValidSprintDate, sprintDateRange, sprintHasEnded } from '../shared/sprints'
 
 describe('isValidSprintDate', () => {
   it('accepts YYYY-MM-DD calendar dates', () => {
@@ -53,5 +53,13 @@ describe('sprintDateRange', () => {
 
   it('keeps both dates for a single-day sprint', () => {
     expect(sprintDateRange('2026-12-04', '2026-12-04')).toBe('2026-12-04 → 2026-12-04')
+  })
+})
+
+describe('sprintHasEnded', () => {
+  it('treats the end date as the last open day', () => {
+    expect(sprintHasEnded('2026-12-08', '2026-12-09')).toBe(true)
+    expect(sprintHasEnded('2026-12-09', '2026-12-09')).toBe(false)
+    expect(sprintHasEnded('2026-12-10', '2026-12-09')).toBe(false)
   })
 })

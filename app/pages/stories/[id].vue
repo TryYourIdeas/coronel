@@ -10,6 +10,7 @@ import type {
   Story,
   Task,
 } from '~~/shared/types'
+import { sprintHasEnded } from '~~/shared/sprints'
 
 const storyId = useRoute().params.id as string
 
@@ -47,6 +48,13 @@ const { data: documents } = await useAsyncData(
   { watch: [product] },
 )
 const { data: sprints } = await useFetch<Sprint[]>('/api/sprints')
+
+const today = new Date().toISOString().slice(0, 10)
+const sprintOptions = computed(() =>
+  (sprints.value ?? []).filter(sprint =>
+    !sprintHasEnded(sprint.endDate, today) || sprint.id === story.value?.sprintId,
+  ),
+)
 
 const detailForm = reactive({ title: '', description: '' })
 watchEffect(() => {
@@ -222,8 +230,8 @@ async function removeTask(id: string) {
         Sprint
         <select :value="story.sprintId ?? ''" @change="onSprintChange">
           <option value="">— Backlog (no sprint) —</option>
-          <option v-for="sprint in sprints ?? []" :key="sprint.id" :value="sprint.id">
-            {{ sprint.goal }} ({{ sprint.startDate }} → {{ sprint.endDate }}){{ sprint.active ? ' · active' : '' }}
+          <option v-for="sprint in sprintOptions" :key="sprint.id" :value="sprint.id">
+            {{ sprint.goal }} ({{ sprint.startDate }} → {{ sprint.endDate }}){{ sprint.active ? ' · active' : '' }}{{ sprintHasEnded(sprint.endDate, today) ? ' · ended' : '' }}
           </option>
         </select>
       </label>

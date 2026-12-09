@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 // Explicit (not Nitro auto-import) so the store stays importable from unit tests.
 import { publishEvent } from './events'
-import { SPRINT_DURATIONS, deriveEndDate, isValidSprintDate } from '../../shared/sprints'
+import { SPRINT_DURATIONS, deriveEndDate, isValidSprintDate, sprintHasEnded } from '../../shared/sprints'
 import { validateDescription } from '../../shared/validation'
 
 export const COLLECTIONS = [
@@ -129,6 +129,18 @@ function assertNoOtherActiveSprint(excludeId?: string) {
   }
 }
 
+function assertSprintAcceptsStories(sprintId: string) {
+  const sprint = load().sprints.find(candidate => candidate.id === sprintId)
+  if (!sprint) return
+  const today = new Date().toISOString().slice(0, 10)
+  if (sprintHasEnded(sprint.endDate, today)) {
+    throw createError({
+      statusCode: 409,
+      statusMessage: `Sprint "${sprint.goal}" ended on ${sprint.endDate}; stories cannot be added to it`,
+    })
+  }
+}
+
 export function createItem(collection: Collection, data: Item): Item {
   for (const field of REQUIRED[collection]) {
     const value = data[field]
@@ -143,6 +155,7 @@ export function createItem(collection: Collection, data: Item): Item {
   if (collection === 'stories') {
     if (!Array.isArray(item.documentIds)) item.documentIds = []
     if (item.sprintId === undefined) item.sprintId = null
+    if (item.sprintId) assertSprintAcceptsStories(item.sprintId)
   }
   if (collection === 'sprints') {
     if (typeof item.active !== 'boolean') item.active = false
@@ -176,6 +189,13 @@ export function updateItem(collection: Collection, id: string, data: Item): Item
       statusCode: 409,
       statusMessage: 'Story is already assigned to a sprint; remove it from that sprint first',
     })
+  }
+  if (
+    collection === 'stories'
+    && picked.sprintId !== undefined && picked.sprintId !== null
+    && picked.sprintId !== item.sprintId
+  ) {
+    assertSprintAcceptsStories(picked.sprintId)
   }
   const changes: Record<string, { from: any, to: any }> = {}
   for (const [key, value] of Object.entries(picked)) {
