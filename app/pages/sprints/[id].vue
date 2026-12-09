@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Epic, Sprint, Story, Task } from '~~/shared/types'
 import { SPRINT_DURATIONS, deriveEndDate, durationLabel, isValidSprintDate, sprintHasEnded } from '~~/shared/sprints'
+import { taskCountsByStory } from '~~/shared/boards'
 import type { SprintDuration } from '~~/shared/sprints'
 
 const sprintId = useRoute().params.id as string
@@ -20,6 +21,8 @@ const unassignedStories = computed(() =>
     !story.sprintId && (allTasks.value ?? []).some(task => task.storyId === story.id),
   ),
 )
+const taskCounts = computed(() => taskCountsByStory(allTasks.value ?? []))
+const storyTaskCount = (storyId: string) => taskCounts.value[storyId] ?? 0
 
 const form = reactive({ goal: '', startDate: '', duration: 'one_week' as SprintDuration })
 watchEffect(() => {
@@ -175,6 +178,9 @@ async function removeStory(storyId: string) {
           <strong>{{ story.title }}</strong>
           <span v-if="epicTitle(story.epicId)" class="muted">Epic: {{ epicTitle(story.epicId) }}</span>
         </NuxtLink>
+        <span class="badge status--backlog" :title="`Tasks in this story: ${storyTaskCount(story.id)}`">
+          {{ storyTaskCount(story.id) }} {{ storyTaskCount(story.id) === 1 ? 'task' : 'tasks' }}
+        </span>
         <button class="secondary" @click="removeStory(story.id)">Remove from sprint</button>
       </li>
     </ul>

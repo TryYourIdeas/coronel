@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BOARD_STATUSES, boardStories, buildPlanningBoard, planningBoardColumns, planningBoardSprints, progressPercent, storyCountsByEpic } from '../shared/boards'
+import { BOARD_STATUSES, boardStories, buildPlanningBoard, planningBoardColumns, planningBoardSprints, progressPercent, storyCountsByEpic, taskCountsByStory } from '../shared/boards'
 import { deriveEndDate } from '../shared/sprints'
 import type { Epic, Sprint, Story, Task } from '../shared/types'
 
@@ -209,5 +209,20 @@ describe('storyCountsByEpic', () => {
   it('ignores stories without an epic and returns an empty map when there are none', () => {
     expect(storyCountsByEpic([{ epicId: null }, { epicId: undefined }, { epicId: 'e1' }])).toEqual({ e1: 1 })
     expect(storyCountsByEpic([])).toEqual({})
+  })
+})
+
+describe('taskCountsByStory', () => {
+  it('counts every task per story regardless of status', () => {
+    expect(taskCountsByStory([
+      { storyId: 's1', status: 'todo' },
+      { storyId: 's1', status: 'done' },
+      { storyId: 's2', status: 'cancelled' },
+    ])).toEqual({ s1: 2, s2: 1 })
+  })
+
+  it('ignores tasks without a story and returns an empty map when there are none', () => {
+    expect(taskCountsByStory([{ storyId: null }, { storyId: undefined }, { storyId: 's1' }])).toEqual({ s1: 1 })
+    expect(taskCountsByStory([])).toEqual({})
   })
 })

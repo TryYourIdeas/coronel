@@ -55,7 +55,8 @@ const sprintOptions = computed(() =>
     !sprintHasEnded(sprint.endDate, today) || sprint.id === story.value?.sprintId,
   ),
 )
-const hasTasks = computed(() => (tasks.value ?? []).length > 0)
+const taskCount = computed(() => (tasks.value ?? []).length)
+const hasTasks = computed(() => taskCount.value > 0)
 
 const detailForm = reactive({ title: '', description: '' })
 watchEffect(() => {
@@ -170,6 +171,9 @@ async function removeTask(id: string) {
 
     <div class="page-header">
       <h1>{{ story.title }}</h1>
+      <span class="badge status--backlog" :title="`Tasks in this story: ${taskCount}`">
+        {{ taskCount }} {{ taskCount === 1 ? 'task' : 'tasks' }}
+      </span>
       <StatusSelect :status="story.status" collection="stories" :id="story.id" @updated="refreshStory" />
     </div>
 
