@@ -431,6 +431,21 @@ button.danger:hover {
   padding: 0.2rem 0.25rem 0.6rem;
 }
 
+.board-column-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.board-column-dates {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
 .board-count {
   font-weight: 700;
 }
