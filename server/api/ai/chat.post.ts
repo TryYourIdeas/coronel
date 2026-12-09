@@ -105,18 +105,20 @@ export default defineEventHandler(async (event) => {
         traceAppend('reasoning', 'assistant', (block as any).thinking, undefined, messageUsage)
       }
     }
-    const toolResults = response.content
-      .filter((block: any) => block.type === 'tool_use')
-      .map((block: any) => {
-        traceAppend('tool_call', 'assistant', (block as any).name, { tool_use_id: (block as any).id, input: (block as any).input ?? {} }, messageUsage)
-        const content = runWithSource('ai-chat', () => executeTool((block as any).name, (block as any).input ?? {}, context, actions))
-        traceAppend('tool_result', 'tool', content, { tool_use_id: (block as any).id, name: (block as any).name })
-        return {
-          type: 'tool_result' as const,
-          tool_use_id: (block as any).id,
-          content,
-        }
+    const toolResults: any[] = []
+    for (const block of response.content) {
+      if ((block as any).type !== 'tool_use') continue
+      traceAppend('tool_call', 'assistant', (block as any).name, { tool_use_id: (block as any).id, input: (block as any).input ?? {} }, messageUsage)
+      // Sequential: tool calls can touch the same rows, and the order of the
+      // tool_result blocks must match the model's tool_use blocks.
+      const content = await runWithSource('ai-chat', () => executeTool((block as any).name, (block as any).input ?? {}, context, actions))
+      traceAppend('tool_result', 'tool', content, { tool_use_id: (block as any).id, name: (block as any).name })
+      toolResults.push({
+        type: 'tool_result' as const,
+        tool_use_id: (block as any).id,
+        content,
       })
+    }
     messages.push({ role: 'user', content: toolResults })
   }
 

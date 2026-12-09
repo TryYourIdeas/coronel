@@ -11,11 +11,10 @@ Docker compose file passes them into the container automatically via
 | `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`) | Nitro server | — (unset) | Enables the AI chat panel. Unset, the chat endpoint returns 503 with setup instructions. |
 | `ANTHROPIC_BASE_URL` | Nitro server | provider default | Custom Anthropic-compatible endpoint (proxy/gateway). |
 | `ANTHROPIC_MODEL` | Nitro server | `claude-sonnet-4-20250514` | Model used by the AI chat. |
-| `DATA_FILE` | Nitro server | `<cwd>/data/db.json` (host), `/data/db.json` (container) | Location of the plan database. Set by `docker-compose.yml`; only override for host runs with a non-standard location. |
+| `DATABASE_URL` | Nitro server, migration/import scripts | — (required) | PostgreSQL connection for planning data and agent traces. `.env` is authoritative; compose passes it through. The bundled `postgres` service is used only when this URL points at it. |
 | `PLANNER_BASE_URL` | MCP server, agent | `http://localhost:3000` | Base URL of the planner app. **Must be set to `http://localhost:3100`** in this environment (the app's port is pinned to 3100). Set by compose for the agent (`http://planner:3100`). |
 | `PORT` / `NITRO_HOST` | Nitro server | `3100` / `0.0.0.0` in the image | Listen port/interface inside the container; change only together with the compose port mapping. |
 | `MQTT_URL` | Nitro server (publisher), agent (subscriber) | `mqtt://localhost:1883` | Mosquitto broker URL. Compose sets `mqtt://mosquitto:1883` for both. |
-| `DATABASE_URL` | Nitro server | `postgres://planner:planner@localhost:5432/planner` | PostgreSQL connection for agent traces. Compose sets `postgres://planner:planner-local@postgres:5432/planner`. If unreachable, trace persistence is skipped with a log line — nothing else breaks. |
 | `MAX_TOOL_STEPS` | agent | `12` | Cap on Anthropic tool-loop iterations per event run. |
 | `MCP_SERVER_PATH` | agent | `<repo>/mcp/server.ts` | Path of the MCP server the agent spawns as a stdio child. |
 | `SKILLS_DIR` | agent | `<repo>/agent/skills` | Directory scanned for `<name>/SKILL.md` skill folders. |
@@ -31,11 +30,13 @@ The planner runs as the `planner` service in `docker-compose.yml`:
 - **Port**: published `3100:3100`. The host MCP client config
   (`.qwen/settings.local.json`) points at `http://localhost:3100` and needs no
   changes.
-- **Data**: `./data` is bind-mounted to `/data`; the plan file remains the
-  familiar `data/db.json` on the host and can be backed up from there.
+- **Data**: planning data and agent traces live in PostgreSQL at
+  `DATABASE_URL`. A one-shot `migrate` service applies Drizzle migrations
+  before the planner starts. The bundled `postgres` service is optional; it
+  is used when `DATABASE_URL` points at `postgres:5432`.
 - **Restart policy**: `unless-stopped` — the container is the live instance
   and comes back after reboots. Do not also run `npm run dev` on the host:
-  port 3100 and the single-writer data file allow only one instance.
+  both claim port 3100.
 
 ### Common operations
 
@@ -43,25 +44,32 @@ The planner runs as the `planner` service in `docker-compose.yml`:
 docker compose up -d --build        # (re)build and start the live instance
 docker compose ps                   # status
 docker compose logs -f planner      # follow logs
-docker compose down                 # stop (data stays in ./data)
+docker compose down                 # stop (data stays in PostgreSQL)
 docker compose --profile dev up planner-dev   # hot-reload dev container
                                     # (stop the planner service first)
 ```
 
 ### First-time setup
 
-1. Copy `.env.example` to `.env` and fill in `ANTHROPIC_API_KEY` (and
-   optionally `ANTHROPIC_BASE_URL` / `ANTHROPIC_MODEL`) to enable the AI chat.
-2. `docker compose up -d --build`
-3. Open `http://localhost:3100`.
-4. For MCP clients, use the registration snippet from the README; it spawns
+1. Copy `.env.example` to `.env`, set `DATABASE_URL`, and fill in
+   `ANTHROPIC_API_KEY` (and optionally `ANTHROPIC_BASE_URL` /
+   `ANTHROPIC_MODEL`) to enable the AI chat.
+2. Apply the schema (compose does this automatically via the `migrate`
+   service): `npm run db:migrate`.
+3. Import an existing `data/db.json` into an empty database:
+   `npm run db:import -- --file data/db.json` (use `--dry-run` first).
+4. `docker compose up -d --build`
+5. Open `http://localhost:3100`.
+6. For MCP clients, use the registration snippet from the README; it spawns
    `node mcp/server.ts` on the host with `PLANNER_BASE_URL=http://localhost:3100`.
 
-### Restoring the plan data
+### Backing up and restoring the plan data
 
-Stop the container (`docker compose down`), replace `data/db.json` with the
-backup, and start it again (`docker compose up -d`). Take a copy of the
-current file before replacing it.
+Back up with `pg_dump "$DATABASE_URL" > planner.dump` and restore into an
+empty database with `pg_restore --clean --if-exists -d "$DATABASE_URL"
+planner.dump`. The old JSON seed file remains importable with
+`npm run db:import -- --file data/db.json`; the importer refuses to overwrite
+a non-empty database unless `--force` is passed.
 
 ## Event-driven agent
 

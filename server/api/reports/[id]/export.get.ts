@@ -1,8 +1,8 @@
 import { exportFilename, reportMarkdown } from '../../../../shared/reports'
 
-export default defineEventHandler((event) => {
+export default defineEventHandler(async (event) => {
   const reportId = getRouterParam(event, 'id') ?? ''
-  const report = getItem('reports', reportId)
+  const report = await getItem('reports', reportId)
   if (!report) {
     throw createError({ statusCode: 404, statusMessage: 'Report not found' })
   }
@@ -12,7 +12,7 @@ export default defineEventHandler((event) => {
   let source = report
   let version: number | undefined
   if (versionValue) {
-    const versions = listItems('reportVersions', { reportId })
+    const versions = await listItems('reportVersions', { reportId })
     const found = versions.find(candidate => candidate.id === versionValue)
       ?? versions.find(candidate => String(candidate.version) === versionValue)
     if (!found) {
@@ -22,7 +22,7 @@ export default defineEventHandler((event) => {
     version = found.version
   }
 
-  const project = getItem('projects', report.projectId)
+  const project = await getItem('projects', report.projectId)
   const markdown = reportMarkdown({
     title: source.title,
     content: source.content ?? '',

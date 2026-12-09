@@ -1,4 +1,17 @@
 services:
+  # One-shot schema migration. `.env` is the single source for DATABASE_URL;
+  # the bundled postgres service is only used when that URL points at it.
+  migrate:
+    build:
+      context: .
+      target: migrate
+    image: coronel-planner-migrate
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   planner:
     build:
       context: .
@@ -8,17 +21,16 @@ services:
       - "3100:3100"
     env_file: .env
     environment:
-      DATA_FILE: /data/db.json
       MQTT_URL: mqtt://mosquitto:1883
-      DATABASE_URL: postgres://planner:planner-local@postgres:5432/planner
     volumes:
-      - ./data:/data
       # Runtime-editable AFM subagent definitions (written by /api/agents,
       # rescanned per event by the planner-agent).
       - ./agent/agents:/app/agent/agents
     depends_on:
-      - mosquitto
-      - postgres
+      mosquitto:
+        condition: service_started
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   postgres:
@@ -29,6 +41,11 @@ services:
       POSTGRES_PASSWORD: planner-local
     volumes:
       - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U planner -d planner"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     restart: unless-stopped
 
   mosquitto:
@@ -59,7 +76,7 @@ services:
     restart: unless-stopped
 
   # Never run planner and planner-dev at the same time: they share host port
-  # 3100 and the single-writer data file.
+  # 3100. Both use the database named by .env DATABASE_URL.
   planner-dev:
     profiles: ["dev"]
     build:
@@ -72,13 +89,13 @@ services:
       - "3100:3100"
     env_file: .env
     environment:
-      DATA_FILE: /data/db.json
       MQTT_URL: mqtt://mosquitto:1883
-      DATABASE_URL: postgres://planner:planner-local@postgres:5432/planner
     volumes:
       - .:/app
       - /app/node_modules
-      - ./data:/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   mosquitto-data:

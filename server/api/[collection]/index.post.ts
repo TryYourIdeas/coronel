@@ -7,5 +7,5 @@ export default defineEventHandler(async (event) => {
   if (!body || typeof body !== 'object') {
     throw createError({ statusCode: 400, statusMessage: 'Request body must be a JSON object' })
   }
-  return runWithSource(requestSource(event), () => createItem(collection, body))
+  return await runWithSource(requestSource(event), () => createItem(collection, body))
 })

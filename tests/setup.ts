@@ -1,3 +1,5 @@
+process.env.TZ = 'UTC'
+
 // Nitro auto-imports createError for server code; unit tests run outside
 // Nitro, so provide an equivalent global. Keep the shape store.ts relies on:
 // an Error carrying statusCode/statusMessage.

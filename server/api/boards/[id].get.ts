@@ -1,14 +1,14 @@
-export default defineEventHandler((event) => {
+export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id') ?? ''
-  const product = getItem('products', id)
+  const product = await getItem('products', id)
   if (!product) {
     throw createError({ statusCode: 404, statusMessage: 'Not found' })
   }
-  const epics = listItems('epics', { productId: id })
+  const epics = await listItems('epics', { productId: id })
   const stories = []
   for (const epic of epics) {
-    for (const story of listItems('stories', { epicId: epic.id })) {
-      const tasks = listItems('tasks', { storyId: story.id })
+    for (const story of await listItems('stories', { epicId: epic.id })) {
+      const tasks = await listItems('tasks', { storyId: story.id })
       stories.push({
         ...story,
         epicTitle: epic.title,
