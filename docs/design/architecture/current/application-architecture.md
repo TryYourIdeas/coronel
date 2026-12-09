@@ -65,8 +65,8 @@ Server-rendered/hydrated Vue 3 UI for the product owner.
 | Component group | Members | Responsibility |
 | --- | --- | --- |
 | Pages — overview | `pages/index.vue`, `pages/tree.vue` | Product listing/entry; full hierarchy tree navigation (`TreeItem.vue` renders recursively) |
-| Pages — structure | `pages/products/[id].vue`, `pages/applications/[id].vue`, `pages/modules/[id].vue` | Inspect and edit one structural entity and its children; the product page lists its epics with a User Story count badge (derived by `storyCountsByEpic` in `shared/boards.ts`) |
-| Pages — work | `pages/epics/[id].vue`, `pages/stories/[id].vue`, `pages/tasks/[id].vue`, `pages/boards/[id].vue` | Inspect/edit epics, stories and tasks; the epic page header badges the epic with its User Story count, and story rows plus the story header badge each story with its Task count (`taskCountsByStory` in `shared/boards.ts`); task detail page (status, description, comments) linked from the story page; product board view (epics + stories with task done/total counts, sprint filter) showing only sprint-assigned stories — no backlog column |
+| Pages — structure | `pages/products/[id].vue`, `pages/applications/[id].vue`, `pages/modules/[id].vue` | Inspect and edit one structural entity and its children; the product page lists its epics with a User Story count badge (derived by `storyCountsByEpic` in `shared/boards.ts`) and shows a Repo link on applications with a repository URL; the application page edits that optional GitHub repository URL (`validateRepositoryUrl` in `shared/validation.ts`) |
+| Pages — work | `pages/epics/[id].vue`, `pages/stories/[id].vue`, `pages/tasks/[id].vue`, `pages/boards/[id].vue` | Inspect/edit epics, stories and tasks; the epic page header badges the epic with its User Story count, and story rows plus the story header badge each story with its Task count (`taskCountsByStory` in `shared/boards.ts`); the story task form requires an application and cascades module/component; the task detail page handles status, description, its required application and optional module/component, a repository link (or a prompt to configure it), and comments; product board view (epics + stories with task done/total counts, sprint filter) showing only sprint-assigned stories — no backlog column |
 | Pages — sprints | `pages/sprints/index.vue`, `pages/sprints/[id].vue` | Sprint list (goal, derived dates, duration, active badge) with create form, activate/deactivate and delete, plus a planning board: backlog column (unassigned `backlog` stories) and one column per sprint still open for work (the active one and any whose end date has not passed), with drag-and-drop assignment of stories that have tasks; detail page edits the sprint and manages its stories (add unassigned stories that have tasks / remove, showing each story's Task count badge, with adding hidden once the sprint has ended). Shared date/duration helpers in `shared/sprints.ts`, board logic in `shared/boards.ts`; the story page carries a Sprint select that moves a story by unassign-then-assign, is disabled for an unassigned story with no tasks, and omits sprints that have ended unless that is the story's current sprint |
 | Pages — traces | `pages/traces/index.vue`, `pages/traces/[id].vue` | Trace review: newest-first list with initial message/agent/status/total tokens; detail page rendering the full ordered message sequence with color-coded kinds (incl. reasoning), per-message usage badges, aggregated totals, and expandable payloads (helpers in `app/utils/traces.ts`) |
 | Pages — research | `pages/projects/index.vue`, `pages/projects/[id].vue`, `pages/reports/[id].vue` | Projects list/create/delete; project detail edits the project, manages questions and their results (text + references), creates work reports and appends a result's text/references to a chosen report; report page edits title/content, removes references, shows the current version and history, opens any version read-only, compares two versions (line + reference diff), and exports the report or a version as Markdown (helpers in `shared/reports.ts`: LCS line diff, reference diff, Markdown rendering, filename slug) |
@@ -103,7 +103,10 @@ assignments to sprints whose end date has passed (409), and rejection of
 assignments for stories without tasks (409). Report versioning also lives here:
 create snapshots version 1, every update increments the version and stores a
 snapshot, `reportVersions` is read-only through the public store functions, and
-research parents and report references are validated. All API handlers and the
+research parents and report references are validated. Task traceability also
+lives here: an existing application is required, module/component scoping is
+validated, changing the application clears incompatible selections, and a story
+with unassociated tasks cannot leave backlog (409). All API handlers and the
 AI util go through it.
 
 ### 3.4 AI util (`server/utils/ai.ts` + `server/utils/ai-chat-prompt.ts`)
@@ -200,6 +203,7 @@ rules, loop safety).
 | C15 Comments on planning items | `CommentsSection.vue`, task page, generic CRUD for `comments`, store cascade + entityType validation, MCP `read_comments`/`add_comment` |
 | C16 Sprint planning | Sprints pages (incl. planning board with drag-and-drop assignment), generic CRUD for `sprints`, `planning-board.get.ts` + `shared/boards.ts`, store invariants (derived end date, single-active, one-sprint-per-story, ended sprints reject new stories, stories need tasks to be planned), story page sprint select, board sprint filter |
 | C17 Research projects | Projects/reports pages, generic CRUD for `projects`/`questions`/`results` and explicit `reports` handlers, `shared/reports.ts` (diff, Markdown, filename), store invariants (report snapshots and read-only versions, reference validation, cascades) |
+| C18 Application traceability | Application repository field + validation, story/task forms with application/module/component selects, task page repository link, store invariants (task application required, scoped module/component, backlog guard) |
 
 ## 6. Key Design Decisions
 

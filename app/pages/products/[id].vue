@@ -133,6 +133,14 @@ async function removeEpic(id: string) {
           <strong>{{ app.name }}</strong>
           <span v-if="app.description" class="muted">{{ app.description }}</span>
         </NuxtLink>
+        <a
+          v-if="app.repositoryUrl"
+          :href="app.repositoryUrl"
+          target="_blank"
+          rel="noopener"
+          class="button-link secondary"
+          title="Open the application repository"
+        >Repo</a>
         <button class="danger" title="Delete application" @click="removeApplication(app.id)">Delete</button>
       </li>
     </ul>

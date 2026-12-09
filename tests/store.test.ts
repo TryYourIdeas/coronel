@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -23,14 +23,18 @@ function expectHttpError(fn: () => unknown, statusCode: number) {
 
 beforeEach(async () => {
   vi.clearAllMocks()
-  process.env.DATA_FILE = join(mkdtempSync(join(tmpdir(), 'planner-store-')), 'db.json')
+  const file = join(mkdtempSync(join(tmpdir(), 'planner-store-')), 'db.json')
+  writeFileSync(file, JSON.stringify({
+    applications: [{ id: 'app-fixture', productId: 'p1', name: 'Fixture App' }],
+  }))
+  process.env.DATA_FILE = file
   vi.resetModules()
   store = await import('../server/utils/store')
 })
 
 describe('createItem', () => {
   it('creates an item with id, createdAt and default status, and persists it', () => {
-    const task = store.createItem('tasks', { storyId: 's1', title: 'Write tests' })
+    const task = store.createItem('tasks', { applicationId: 'app-fixture', storyId: 's1', title: 'Write tests' })
 
     expect(task.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
     expect(task.status).toBe('backlog')
@@ -43,7 +47,7 @@ describe('createItem', () => {
   })
 
   it('drops fields outside the collection allow-list', () => {
-    const task = store.createItem('tasks', { storyId: 's1', title: 'T', bogus: 'x', status: 'done' })
+    const task = store.createItem('tasks', { applicationId: 'app-fixture', storyId: 's1', title: 'T', bogus: 'x', status: 'done' })
     expect((task as any).bogus).toBeUndefined()
     expect(task.status).toBe('done')
   })
@@ -54,26 +58,26 @@ describe('createItem', () => {
   })
 
   it('rejects a missing required field with 400', () => {
-    expectHttpError(() => store.createItem('tasks', { storyId: 's1' }), 400)
+    expectHttpError(() => store.createItem('tasks', { applicationId: 'app-fixture', storyId: 's1' }), 400)
   })
 
   it('rejects a blank required field with 400', () => {
-    expectHttpError(() => store.createItem('tasks', { storyId: 's1', title: '   ' }), 400)
+    expectHttpError(() => store.createItem('tasks', { applicationId: 'app-fixture', storyId: 's1', title: '   ' }), 400)
   })
 
   it('rejects an invalid status with 400', () => {
-    expectHttpError(() => store.createItem('tasks', { storyId: 's1', title: 'T', status: 'nope' }), 400)
+    expectHttpError(() => store.createItem('tasks', { applicationId: 'app-fixture', storyId: 's1', title: 'T', status: 'nope' }), 400)
   })
 
   it('publishes a created event', () => {
-    const task = store.createItem('tasks', { storyId: 's1', title: 'T' })
+    const task = store.createItem('tasks', { applicationId: 'app-fixture', storyId: 's1', title: 'T' })
     expect(publishEvent).toHaveBeenCalledWith('tasks', 'created', task)
   })
 })
 
 describe('updateItem', () => {
   it('updates allow-listed fields, stamps updatedAt and publishes a changes diff', () => {
-    const task = store.createItem('tasks', { storyId: 's1', title: 'before' })
+    const task = store.createItem('tasks', { applicationId: 'app-fixture', storyId: 's1', title: 'before' })
     publishEvent.mockClear()
 
     const updated = store.updateItem('tasks', task.id, { title: 'after', bogus: 'ignored' })
@@ -90,7 +94,7 @@ describe('updateItem', () => {
   })
 
   it('publishes an empty diff when nothing actually changed', () => {
-    const task = store.createItem('tasks', { storyId: 's1', title: 'same' })
+    const task = store.createItem('tasks', { applicationId: 'app-fixture', storyId: 's1', title: 'same' })
     publishEvent.mockClear()
 
     store.updateItem('tasks', task.id, { title: 'same' })
@@ -103,7 +107,7 @@ describe('updateItem', () => {
   })
 
   it('rejects an invalid status with 400', () => {
-    const task = store.createItem('tasks', { storyId: 's1', title: 'T' })
+    const task = store.createItem('tasks', { applicationId: 'app-fixture', storyId: 's1', title: 'T' })
     expectHttpError(() => store.updateItem('tasks', task.id, { status: 'nope' }), 400)
   })
 })
@@ -186,7 +190,7 @@ describe('deleteItem', () => {
     const component = store.createItem('components', { moduleId: module_.id, name: 'C' })
     const epic = store.createItem('epics', { productId: product.id, title: 'E' })
     const story = store.createItem('stories', { epicId: epic.id, title: 'S' })
-    const task = store.createItem('tasks', { storyId: story.id, title: 'T' })
+    const task = store.createItem('tasks', { applicationId: 'app-fixture', storyId: story.id, title: 'T' })
 
     expect(store.deleteItem('products', product.id)).toBe(true)
 
@@ -267,7 +271,7 @@ describe('comments collection', () => {
     const product = store.createItem('products', { name: 'P' })
     const epic = store.createItem('epics', { productId: product.id, title: 'E' })
     const story = store.createItem('stories', { epicId: epic.id, title: 'S' })
-    const task = store.createItem('tasks', { storyId: story.id, title: 'T' })
+    const task = store.createItem('tasks', { applicationId: 'app-fixture', storyId: story.id, title: 'T' })
     const epicComment = store.createItem('comments', { entityType: 'epic', entityId: epic.id, author: 'A', text: 'e' })
     const storyComment = store.createItem('comments', { entityType: 'story', entityId: story.id, author: 'A', text: 's' })
     const taskComment = store.createItem('comments', { entityType: 'task', entityId: task.id, author: 'A', text: 't' })
@@ -400,7 +404,7 @@ describe('story sprint assignment', () => {
   it('assigns a story once it has at least one task', () => {
     const sprint = makeSprint('Sprint A')
     const story = store.createItem('stories', { epicId: 'e1', title: 'S' })
-    store.createItem('tasks', { storyId: story.id, title: 'T' })
+    store.createItem('tasks', { applicationId: 'app-fixture', storyId: story.id, title: 'T' })
 
     expect(store.updateItem('stories', story.id, { sprintId: sprint.id })!.sprintId).toBe(sprint.id)
   })
@@ -408,7 +412,7 @@ describe('story sprint assignment', () => {
   it('assigns and unassigns a sprint', () => {
     const sprint = makeSprint('Sprint A')
     const story = store.createItem('stories', { epicId: 'e1', title: 'S' })
-    store.createItem('tasks', { storyId: story.id, title: 'T' })
+    store.createItem('tasks', { applicationId: 'app-fixture', storyId: story.id, title: 'T' })
 
     expect(store.updateItem('stories', story.id, { sprintId: sprint.id })!.sprintId).toBe(sprint.id)
     expect(store.updateItem('stories', story.id, { sprintId: null })!.sprintId).toBeNull()
@@ -418,7 +422,7 @@ describe('story sprint assignment', () => {
     const a = makeSprint('Sprint A')
     const b = makeSprint('Sprint B')
     const story = store.createItem('stories', { epicId: 'e1', title: 'S' })
-    store.createItem('tasks', { storyId: story.id, title: 'T' })
+    store.createItem('tasks', { applicationId: 'app-fixture', storyId: story.id, title: 'T' })
     store.updateItem('stories', story.id, { sprintId: a.id })
 
     expectHttpError(() => store.updateItem('stories', story.id, { sprintId: b.id }), 409)
@@ -432,7 +436,7 @@ describe('story sprint assignment', () => {
   it('allows a no-op re-assignment of the same sprint', () => {
     const a = makeSprint('Sprint A')
     const story = store.createItem('stories', { epicId: 'e1', title: 'S' })
-    store.createItem('tasks', { storyId: story.id, title: 'T' })
+    store.createItem('tasks', { applicationId: 'app-fixture', storyId: story.id, title: 'T' })
     store.updateItem('stories', story.id, { sprintId: a.id })
     expect(store.updateItem('stories', story.id, { sprintId: a.id })!.sprintId).toBe(a.id)
   })
@@ -440,7 +444,7 @@ describe('story sprint assignment', () => {
   it('rejects assigning a story to a sprint that ended before today with 409', () => {
     const ended = store.createItem('sprints', { goal: 'Ended', startDate: '2000-03-01', duration: 'one_week' })
     const story = store.createItem('stories', { epicId: 'e1', title: 'S' })
-    store.createItem('tasks', { storyId: story.id, title: 'T' })
+    store.createItem('tasks', { applicationId: 'app-fixture', storyId: story.id, title: 'T' })
 
     expectHttpError(() => store.updateItem('stories', story.id, { sprintId: ended.id }), 409)
     expect(store.getItem('stories', story.id)!.sprintId).toBeNull()
@@ -452,8 +456,8 @@ describe('story sprint assignment', () => {
     const future = makeSprint('Future')
     const s1 = store.createItem('stories', { epicId: 'e1', title: 'S1' })
     const s2 = store.createItem('stories', { epicId: 'e1', title: 'S2' })
-    store.createItem('tasks', { storyId: s1.id, title: 'T1' })
-    store.createItem('tasks', { storyId: s2.id, title: 'T2' })
+    store.createItem('tasks', { applicationId: 'app-fixture', storyId: s1.id, title: 'T1' })
+    store.createItem('tasks', { applicationId: 'app-fixture', storyId: s2.id, title: 'T2' })
 
     expect(store.updateItem('stories', s1.id, { sprintId: endingToday.id })!.sprintId).toBe(endingToday.id)
     expect(store.updateItem('stories', s2.id, { sprintId: future.id })!.sprintId).toBe(future.id)
@@ -470,7 +474,7 @@ describe('story sprint assignment', () => {
   it('still allows editing and unassigning a story whose sprint has ended', () => {
     const sprint = makeSprint('Sprint A')
     const story = store.createItem('stories', { epicId: 'e1', title: 'S' })
-    store.createItem('tasks', { storyId: story.id, title: 'T' })
+    store.createItem('tasks', { applicationId: 'app-fixture', storyId: story.id, title: 'T' })
     store.updateItem('stories', story.id, { sprintId: sprint.id })
     store.updateItem('sprints', sprint.id, { startDate: '2000-03-01' })
 
@@ -482,7 +486,7 @@ describe('story sprint assignment', () => {
   it('clears story sprintIds when the sprint is deleted', () => {
     const a = makeSprint('Sprint A')
     const s1 = store.createItem('stories', { epicId: 'e1', title: 'S1' })
-    store.createItem('tasks', { storyId: s1.id, title: 'T1' })
+    store.createItem('tasks', { applicationId: 'app-fixture', storyId: s1.id, title: 'T1' })
     store.updateItem('stories', s1.id, { sprintId: a.id })
     const s2 = store.createItem('stories', { epicId: 'e1', title: 'S2' })
 
@@ -646,5 +650,127 @@ describe('report versioning', () => {
     store.updateItem('reports', report.id, { content: 'second' })
     expect(store.deleteItem('reports', report.id)).toBe(true)
     expect(store.listItems('reportVersions', { reportId: report.id })).toHaveLength(0)
+  })
+})
+
+describe('application repository URL', () => {
+  it('stores a valid repository URL and allows clearing it', () => {
+    const application = store.createItem('applications', {
+      productId: 'p1',
+      name: 'App',
+      repositoryUrl: 'https://github.com/TryYourIdeas/coronel',
+    })
+    expect(application.repositoryUrl).toBe('https://github.com/TryYourIdeas/coronel')
+    expect(store.updateItem('applications', application.id, { repositoryUrl: '' })!.repositoryUrl).toBe('')
+  })
+
+  it('rejects an invalid repository URL with 400', () => {
+    expectHttpError(
+      () => store.createItem('applications', { productId: 'p1', name: 'App', repositoryUrl: 'not a url' }),
+      400,
+    )
+    const application = store.createItem('applications', { productId: 'p1', name: 'App' })
+    expectHttpError(() => store.updateItem('applications', application.id, { repositoryUrl: 'ftp://example.com' }), 400)
+  })
+})
+
+describe('task application associations', () => {
+  function makeApp(name = 'App') {
+    return store.createItem('applications', { productId: 'p1', name })
+  }
+
+  function makeStory() {
+    return store.createItem('stories', { epicId: 'e1', title: 'S' })
+  }
+
+  it('requires an existing application to create a task', () => {
+    const story = makeStory()
+    expectHttpError(() => store.createItem('tasks', { storyId: story.id, title: 'T' }), 400)
+    expectHttpError(
+      () => store.createItem('tasks', { storyId: story.id, title: 'T', applicationId: 'nope' }),
+      400,
+    )
+
+    const application = makeApp()
+    const task = store.createItem('tasks', { storyId: story.id, title: 'T', applicationId: application.id })
+    expect(task.applicationId).toBe(application.id)
+    expect(task.moduleId).toBeNull()
+    expect(task.componentId).toBeNull()
+  })
+
+  it('scopes the module to the application and the component to the module', () => {
+    const application = makeApp()
+    const other = makeApp('Other')
+    const module = store.createItem('modules', { applicationId: application.id, name: 'M' })
+    const otherModule = store.createItem('modules', { applicationId: other.id, name: 'OM' })
+    const component = store.createItem('components', { moduleId: module.id, name: 'C' })
+    const story = makeStory()
+
+    expectHttpError(() => store.createItem('tasks', {
+      storyId: story.id,
+      title: 'T',
+      applicationId: application.id,
+      moduleId: otherModule.id,
+    }), 400)
+    expectHttpError(() => store.createItem('tasks', {
+      storyId: story.id,
+      title: 'T',
+      applicationId: application.id,
+      moduleId: module.id,
+      componentId: 'missing',
+    }), 400)
+    expectHttpError(() => store.createItem('tasks', {
+      storyId: story.id,
+      title: 'T',
+      applicationId: application.id,
+      componentId: component.id,
+    }), 400)
+
+    const task = store.createItem('tasks', {
+      storyId: story.id,
+      title: 'T',
+      applicationId: application.id,
+      moduleId: module.id,
+      componentId: component.id,
+    })
+    expect(task.moduleId).toBe(module.id)
+    expect(task.componentId).toBe(component.id)
+  })
+
+  it('clears module and component when the application changes', () => {
+    const application = makeApp()
+    const other = makeApp('Other')
+    const module = store.createItem('modules', { applicationId: application.id, name: 'M' })
+    const component = store.createItem('components', { moduleId: module.id, name: 'C' })
+    const story = makeStory()
+    const task = store.createItem('tasks', {
+      storyId: story.id,
+      title: 'T',
+      applicationId: application.id,
+      moduleId: module.id,
+      componentId: component.id,
+    })
+
+    const changed = store.updateItem('tasks', task.id, { applicationId: other.id })!
+    expect(changed.applicationId).toBe(other.id)
+    expect(changed.moduleId).toBeNull()
+    expect(changed.componentId).toBeNull()
+  })
+
+  it('blocks leaving backlog while a legacy task has no application', async () => {
+    const story = makeStory()
+    const application = makeApp()
+    store.createItem('tasks', { storyId: story.id, title: 'T', applicationId: application.id })
+
+    const file = process.env.DATA_FILE!
+    const disk = JSON.parse(readFileSync(file, 'utf8'))
+    delete disk.tasks[0].applicationId
+    writeFileSync(file, JSON.stringify(disk))
+    vi.resetModules()
+    store = await import('../server/utils/store')
+
+    expectHttpError(() => store.updateItem('stories', story.id, { status: 'todo' }), 409)
+    expect(store.updateItem('stories', story.id, { title: 'Renamed' })!.title).toBe('Renamed')
+    expect(store.updateItem('stories', story.id, { status: 'backlog' })!.status).toBe('backlog')
   })
 })

@@ -11,3 +11,19 @@ export function validateDescription(value: unknown): string | null {
   }
   return null
 }
+
+// Empty clears the optional repository URL; otherwise it must be an http(s) URL.
+export function validateRepositoryUrl(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return null
+  if (typeof value !== 'string') return 'Repository URL must be text'
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return 'Repository URL must start with http:// or https://'
+    }
+    return null
+  }
+  catch {
+    return 'Repository URL must be a valid URL'
+  }
+}

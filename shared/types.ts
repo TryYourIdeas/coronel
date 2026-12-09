@@ -27,6 +27,7 @@ export interface Application {
   productId: string
   name: string
   description?: string
+  repositoryUrl?: string | null
 }
 
 export interface AppModule {
@@ -80,6 +81,9 @@ export interface Task {
   title: string
   description?: string
   status: Status
+  applicationId?: string | null
+  moduleId?: string | null
+  componentId?: string | null
 }
 
 export type CommentEntityType = 'epic' | 'story' | 'task'

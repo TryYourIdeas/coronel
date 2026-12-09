@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DESCRIPTION_MAX_LENGTH, validateDescription } from '../shared/validation'
+import { DESCRIPTION_MAX_LENGTH, validateDescription, validateRepositoryUrl } from '../shared/validation'
 
 describe('DESCRIPTION_MAX_LENGTH', () => {
   it('leaves room for a long specification but bounds the stored text', () => {
@@ -32,5 +32,21 @@ describe('validateDescription', () => {
   it('rejects a description that is not text', () => {
     expect(validateDescription(42)).not.toBeNull()
     expect(validateDescription({ text: 'x' })).not.toBeNull()
+  })
+})
+
+describe('validateRepositoryUrl', () => {
+  it('accepts empty values and valid http(s) URLs', () => {
+    expect(validateRepositoryUrl(undefined)).toBeNull()
+    expect(validateRepositoryUrl(null)).toBeNull()
+    expect(validateRepositoryUrl('')).toBeNull()
+    expect(validateRepositoryUrl('https://github.com/TryYourIdeas/coronel')).toBeNull()
+    expect(validateRepositoryUrl('http://example.com/repo')).toBeNull()
+  })
+
+  it('rejects malformed, non-http and non-text values with a clear message', () => {
+    expect(validateRepositoryUrl('not a url')).toContain('valid URL')
+    expect(validateRepositoryUrl('ftp://example.com/repo')).toContain('http')
+    expect(validateRepositoryUrl(42)).toContain('text')
   })
 })
