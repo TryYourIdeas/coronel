@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { Application, DocumentRecord, Epic, Product } from '~~/shared/types'
+import type { Application, DocumentRecord, Epic, Product, Story } from '~~/shared/types'
+import { storyCountsByEpic } from '~~/shared/boards'
 
 const productId = useRoute().params.id as string
 
@@ -7,6 +8,10 @@ const { data: product } = await useFetch<Product>(`/api/products/${productId}`)
 const { data: documents, refresh: refreshDocuments } = await useFetch<DocumentRecord[]>('/api/documents', { query: { productId } })
 const { data: applications, refresh: refreshApplications } = await useFetch<Application[]>('/api/applications', { query: { productId } })
 const { data: epics, refresh: refreshEpics } = await useFetch<Epic[]>('/api/epics', { query: { productId } })
+const { data: stories } = await useFetch<Story[]>('/api/stories')
+
+const storyCounts = computed(() => storyCountsByEpic(stories.value ?? []))
+const epicStoryCount = (epicId: string) => storyCounts.value[epicId] ?? 0
 
 const docForm = reactive({ name: '', type: 'specification', url: '' })
 const appForm = reactive({ name: '', description: '' })
@@ -99,6 +104,9 @@ async function removeEpic(id: string) {
           <strong>{{ epic.title }}</strong>
           <span v-if="epic.description" class="muted">{{ epic.description }}</span>
         </NuxtLink>
+        <span class="badge status--backlog" :title="`User Stories in this epic: ${epicStoryCount(epic.id)}`">
+          {{ epicStoryCount(epic.id) }} {{ epicStoryCount(epic.id) === 1 ? 'story' : 'stories' }}
+        </span>
         <StatusSelect :status="epic.status" collection="epics" :id="epic.id" @updated="refreshEpics" />
         <button class="danger" title="Delete epic" @click="removeEpic(epic.id)">Delete</button>
       </li>

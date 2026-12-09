@@ -14,6 +14,15 @@ export function boardStories<T extends { sprintId?: string | null }>(stories: T[
   return stories.filter(story => !!story.sprintId)
 }
 
+export function storyCountsByEpic(stories: { epicId?: string | null }[]): Record<string, number> {
+  const counts: Record<string, number> = {}
+  for (const story of stories) {
+    if (!story.epicId) continue
+    counts[story.epicId] = (counts[story.epicId] ?? 0) + 1
+  }
+  return counts
+}
+
 export function progressPercent(story: { taskDone: number, taskTotal: number }): number {
   if (!story.taskTotal) return 0
   return Math.round((story.taskDone / story.taskTotal) * 100)
