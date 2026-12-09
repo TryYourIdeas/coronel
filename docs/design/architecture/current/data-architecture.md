@@ -51,6 +51,16 @@ Ten collections, grouped into four domains:
 | --- | --- | --- |
 | Comment | entityType (`epic` \| `story` \| `task`), entityId, author, text, createdAt | polymorphic child of Epic/Story/Task (cascade-deleted with the commented entity) |
 
+**Research work** (researcher product):
+
+| Entity | Key attributes | Relationships |
+| --- | --- | --- |
+| Project | name, description, owner | root of a research effort; cascades questions, results, reports and versions |
+| ResearchQuestion | projectId, title, description | child of Project; parent of Result |
+| Result | projectId, questionId, text, references[] (strings) | child of ResearchQuestion; projectId must match the question's project |
+| WorkReport | projectId, title, content, references[] ({resultId, questionId, text}), version (server-managed) | child of Project; parent of ReportVersion; references point back to the originating Result |
+| ReportVersion | reportId, version, title, content, references[], createdAt | immutable snapshot of WorkReport; read-only through the API |
+
 **Artifacts**:
 
 | Entity | Key attributes | Relationships |
@@ -149,15 +159,16 @@ Enforced today:
 - **At most one sprint per story**: reassigning a story directly from one sprint to another is rejected with 409; it must be unassigned first. Deleting a sprint prunes `Story.sprintId` (the one reference that *is* cleaned up, since a dangling sprint id would corrupt board filters).
 - **Ended sprints are closed to new stories**: assigning a story to a sprint whose `endDate` is before today (UTC) is rejected with 409; unassigning, or editing a story already in that sprint, is still allowed.
 - **Stories must have tasks before being planned**: assigning a story to a sprint on create or update is rejected with 409 when the story has no tasks; unassigning or editing an existing assignment is unaffected.
+- **Report versioning**: creating a report stores version 1 and every update stores the next version; `version` is server-managed and excluded from client input. Version snapshots are immutable: create/update/delete on `reportVersions` is rejected with 403 (internal cascades bypass the guard).
+- **Research references**: a report reference must point at an existing result in the same project whose question matches; result text must be non-empty and its references an array of strings. Projects, questions and reports require an existing parent on create and update.
+- **Required fields on update**: setting a required field to a blank value is rejected with 400 (this is how an empty Epic title is blocked), in addition to the create-time checks.
 - `documentIds` must be an array.
 - Cascade deletion prevents orphaned ownership chains.
 - Corrupt data file fails the request loudly instead of resetting the DB.
 
 Not enforced (known weaknesses):
 
-- **Parent existence on create**: the REST API accepts dangling `productId`,
-  `epicId`, `storyId`, etc. Only the MCP layer validates parents, so UI/AI
-  paths can create unreachable records.
+- **Parent existence on create**: enforced for research items (projects, questions, results, reports); the REST API still accepts dangling `productId`, `epicId`, `storyId`, etc. for the planning collections. Only the MCP layer validates those parents, so UI/AI paths can create unreachable planning records.
 - **Reference cleanup on delete**: deleting an Application/Module/Component or
   Document leaves stale ids in `Story.applicationId/moduleId/componentId/documentIds`.
 - **Schema migration**: no version field on the DB; shape changes rely on
@@ -169,7 +180,7 @@ Not enforced (known weaknesses):
 
 | Gap | Candidate direction |
 | --- | --- |
-| No parent validation server-side | Validate parent ids in `createItem` (closes the largest integrity hole; would let MCP drop its client-side check) |
+| No parent validation server-side | Validate the remaining planning parent ids in `createItem` (research parents are already validated) |
 | No backup/versioning of `db.json` | Write-through backups or snapshot-on-save; data is fragile and hand-edited concurrently |
 | Stale references after delete | Null out or prune reference fields during cascade |
 | Full-file rewrite per mutation | Acceptable at current scale; revisit (e.g. SQLite) if data grows or multi-writer access is ever needed |

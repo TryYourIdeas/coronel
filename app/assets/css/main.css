@@ -995,3 +995,18 @@ button.secondary {
 .agent-form-actions {
   margin-top: 1rem;
 }
+
+.title-editable {
+  cursor: pointer;
+}
+
+.title-editable:hover {
+  text-decoration: underline dotted;
+}
+
+.title-edit {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}

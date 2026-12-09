@@ -503,3 +503,148 @@ describe('listItems', () => {
     expect(store.listItems('stories')).toHaveLength(3)
   })
 })
+
+describe('required fields on update', () => {
+  it('rejects blanking a required field with 400 and keeps the stored value', () => {
+    const epic = store.createItem('epics', { productId: 'p1', title: 'Original' })
+    expectHttpError(() => store.updateItem('epics', epic.id, { title: '   ' }), 400)
+    expect(store.getItem('epics', epic.id)!.title).toBe('Original')
+  })
+})
+
+describe('research projects', () => {
+  it('creates a project and rejects a blank name', () => {
+    const project = store.createItem('projects', { name: 'Paper A', description: 'Desc', owner: 'Ana' })
+    expect(project.id).toBeTruthy()
+    expect(project.name).toBe('Paper A')
+    expectHttpError(() => store.createItem('projects', { name: '   ' }), 400)
+  })
+
+  it('requires research items to reference an existing project', () => {
+    expectHttpError(() => store.createItem('questions', { projectId: 'nope', title: 'Q' }), 400)
+    expectHttpError(() => store.createItem('reports', { projectId: 'nope', title: 'R' }), 400)
+  })
+
+  it('cascades project deletion to questions, results, reports and versions', () => {
+    const project = store.createItem('projects', { name: 'P' })
+    const question = store.createItem('questions', { projectId: project.id, title: 'Q' })
+    const result = store.createItem('results', { projectId: project.id, questionId: question.id, text: 'R' })
+    const report = store.createItem('reports', { projectId: project.id, title: 'Rep', content: 'C' })
+
+    expect(store.deleteItem('projects', project.id)).toBe(true)
+    expect(store.getItem('questions', question.id)).toBeUndefined()
+    expect(store.getItem('results', result.id)).toBeUndefined()
+    expect(store.getItem('reports', report.id)).toBeUndefined()
+    expect(store.listItems('reportVersions', { reportId: report.id })).toHaveLength(0)
+  })
+})
+
+describe('research questions and results', () => {
+  function makeProject() {
+    return store.createItem('projects', { name: 'P' })
+  }
+
+  it('links a result to the question project and rejects a mismatch', () => {
+    const p1 = makeProject()
+    const p2 = makeProject()
+    const question = store.createItem('questions', { projectId: p1.id, title: 'Q' })
+
+    expectHttpError(
+      () => store.createItem('results', { projectId: p2.id, questionId: question.id, text: 'R' }),
+      400,
+    )
+    const result = store.createItem('results', { projectId: p1.id, questionId: question.id, text: 'R', references: ['https://a'] })
+    expect(result.projectId).toBe(p1.id)
+    expect(result.references).toEqual(['https://a'])
+  })
+
+  it('validates result text and the references shape', () => {
+    const project = makeProject()
+    const question = store.createItem('questions', { projectId: project.id, title: 'Q' })
+
+    expectHttpError(() => store.createItem('results', { projectId: project.id, questionId: question.id, text: '  ' }), 400)
+    expectHttpError(() => store.createItem('results', { projectId: project.id, questionId: question.id, text: 'R', references: 'x' as any }), 400)
+    expectHttpError(() => store.createItem('results', { projectId: project.id, questionId: question.id, text: 'R', references: [1] as any }), 400)
+
+    const result = store.createItem('results', { projectId: project.id, questionId: question.id, text: 'R' })
+    expect(result.references).toEqual([])
+    expectHttpError(() => store.updateItem('results', result.id, { text: ' ' }), 400)
+  })
+
+  it('cascades question deletion to its result', () => {
+    const project = makeProject()
+    const question = store.createItem('questions', { projectId: project.id, title: 'Q' })
+    const result = store.createItem('results', { projectId: project.id, questionId: question.id, text: 'R' })
+
+    expect(store.deleteItem('questions', question.id)).toBe(true)
+    expect(store.getItem('results', result.id)).toBeUndefined()
+  })
+})
+
+describe('report versioning', () => {
+  function makeProject() {
+    return store.createItem('projects', { name: 'P' })
+  }
+
+  function makeReport(projectId: string) {
+    return store.createItem('reports', { projectId, title: 'Report', content: 'first draft' })
+  }
+
+  it('snapshots version 1 on create and increments on every save', () => {
+    const report = makeReport(makeProject().id)
+    expect(report.version).toBe(1)
+    expect(store.listItems('reportVersions', { reportId: report.id })).toHaveLength(1)
+    expect(store.listItems('reportVersions', { reportId: report.id })[0]).toMatchObject({
+      version: 1,
+      title: 'Report',
+      content: 'first draft',
+    })
+
+    const updated = store.updateItem('reports', report.id, { content: 'second draft' })!
+    expect(updated.version).toBe(2)
+    const versions = store.listItems('reportVersions', { reportId: report.id })
+    expect(versions).toHaveLength(2)
+    expect(versions.find(v => v.version === 2)!.content).toBe('second draft')
+    expect(versions.find(v => v.version === 1)!.content).toBe('first draft')
+  })
+
+  it('increments on a save even when the content did not change', () => {
+    const report = makeReport(makeProject().id)
+    const saved = store.updateItem('reports', report.id, { content: 'first draft' })!
+    expect(saved.version).toBe(2)
+    expect(store.listItems('reportVersions', { reportId: report.id })).toHaveLength(2)
+  })
+
+  it('rejects direct writes to report versions with 403', () => {
+    const report = makeReport(makeProject().id)
+    const version = store.listItems('reportVersions', { reportId: report.id })[0]
+
+    expectHttpError(() => store.createItem('reportVersions', { reportId: report.id, version: 9 }), 403)
+    expectHttpError(() => store.updateItem('reportVersions', version.id, { content: 'edited' }), 403)
+    expectHttpError(() => store.deleteItem('reportVersions', version.id), 403)
+  })
+
+  it('validates report references against results in the same project', () => {
+    const p1 = makeProject()
+    const p2 = makeProject()
+    const q1 = store.createItem('questions', { projectId: p1.id, title: 'Q1' })
+    const q2 = store.createItem('questions', { projectId: p2.id, title: 'Q2' })
+    const r1 = store.createItem('results', { projectId: p1.id, questionId: q1.id, text: 'R1' })
+    const r2 = store.createItem('results', { projectId: p2.id, questionId: q2.id, text: 'R2' })
+
+    const valid = { resultId: r1.id, questionId: q1.id, text: 'ref one' }
+    expect(store.createItem('reports', { projectId: p1.id, title: 'R', references: [valid] }).references).toEqual([valid])
+
+    const crossProject = { resultId: r2.id, questionId: q2.id, text: 'ref two' }
+    expectHttpError(() => store.createItem('reports', { projectId: p1.id, title: 'R', references: [crossProject] }), 400)
+    expectHttpError(() => store.createItem('reports', { projectId: p1.id, title: 'R', references: [{ resultId: r1.id, questionId: q2.id, text: 'x' }] }), 400)
+    expectHttpError(() => store.createItem('reports', { projectId: p1.id, title: 'R', references: [{ resultId: r1.id, text: 'x' }] }), 400)
+  })
+
+  it('deletes versions with the report', () => {
+    const report = makeReport(makeProject().id)
+    store.updateItem('reports', report.id, { content: 'second' })
+    expect(store.deleteItem('reports', report.id)).toBe(true)
+    expect(store.listItems('reportVersions', { reportId: report.id })).toHaveLength(0)
+  })
+})

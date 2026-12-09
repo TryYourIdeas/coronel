@@ -24,6 +24,42 @@ const descriptionDraft = ref('')
 const descriptionError = ref('')
 const overLimit = computed(() => descriptionDraft.value.length > DESCRIPTION_MAX_LENGTH)
 
+const editingTitle = ref(false)
+const titleDraft = ref('')
+const titleError = ref('')
+
+function editTitle() {
+  titleDraft.value = epic.value?.title ?? ''
+  titleError.value = ''
+  editingTitle.value = true
+}
+
+function cancelTitleEdit() {
+  editingTitle.value = false
+  titleDraft.value = ''
+  titleError.value = ''
+}
+
+async function saveTitle() {
+  const title = titleDraft.value.trim()
+  if (!title) {
+    titleError.value = 'Title is required'
+    return
+  }
+  titleError.value = ''
+  try {
+    await $fetch(`/api/epics/${epicId}`, {
+      method: 'PUT',
+      body: { title },
+    })
+    editingTitle.value = false
+    await refreshEpic()
+  }
+  catch (err: any) {
+    titleError.value = err?.data?.statusMessage ?? err?.message ?? 'Failed to save the title'
+  }
+}
+
 function editDescription() {
   descriptionDraft.value = epic.value?.description ?? ''
   descriptionError.value = ''
@@ -96,7 +132,16 @@ async function removeStory(id: string) {
     </div>
 
     <div class="page-header">
-      <h1>{{ epic.title }}</h1>
+      <form v-if="editingTitle" class="title-edit" @submit.prevent="saveTitle">
+        <input v-model="titleDraft" aria-label="Epic title" @keydown.esc="cancelTitleEdit">
+        <button type="submit">Save</button>
+        <button type="button" class="secondary" @click="cancelTitleEdit">Cancel</button>
+        <span v-if="titleError" class="error-message" role="alert">{{ titleError }}</span>
+      </form>
+      <template v-else>
+        <h1 class="title-editable" title="Click to edit the title" @click="editTitle">{{ epic.title }}</h1>
+        <button type="button" class="secondary" @click="editTitle">Edit title</button>
+      </template>
       <span class="badge status--backlog" :title="`User Stories in this epic: ${storyCount}`">
         {{ storyCount }} {{ storyCount === 1 ? 'story' : 'stories' }}
       </span>

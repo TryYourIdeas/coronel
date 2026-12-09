@@ -104,3 +104,55 @@ export interface ProductBoard {
   epics: Epic[]
   stories: BoardStory[]
 }
+
+export interface Project {
+  id: string
+  name: string
+  description?: string
+  owner?: string
+  createdAt: string
+}
+
+export interface ResearchQuestion {
+  id: string
+  projectId: string
+  title: string
+  description?: string
+  createdAt?: string
+}
+
+export interface ResearchResult {
+  id: string
+  projectId: string
+  questionId: string
+  text: string
+  references: string[]
+  createdAt?: string
+}
+
+export interface ReportReference {
+  resultId: string
+  questionId: string
+  text: string
+}
+
+export interface WorkReport {
+  id: string
+  projectId: string
+  title: string
+  content: string
+  references: ReportReference[]
+  version: number
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface ReportVersion {
+  id: string
+  reportId: string
+  version: number
+  title: string
+  content: string
+  references: ReportReference[]
+  createdAt: string
+}
