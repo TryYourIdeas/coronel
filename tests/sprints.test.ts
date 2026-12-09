@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SPRINT_DURATIONS, deriveEndDate, durationLabel, isValidSprintDate } from '../shared/sprints'
+import { SPRINT_DURATIONS, deriveEndDate, durationLabel, isValidSprintDate, sprintDateRange } from '../shared/sprints'
 
 describe('isValidSprintDate', () => {
   it('accepts YYYY-MM-DD calendar dates', () => {
@@ -43,5 +43,15 @@ describe('deriveEndDate', () => {
       expect(durationLabel(duration)).toBeTruthy()
       expect(durationLabel(duration)).not.toBe(duration)
     }
+  })
+})
+
+describe('sprintDateRange', () => {
+  it('renders the inclusive window as start → end', () => {
+    expect(sprintDateRange('2026-12-05', '2026-12-11')).toBe('2026-12-05 → 2026-12-11')
+  })
+
+  it('keeps both dates for a single-day sprint', () => {
+    expect(sprintDateRange('2026-12-04', '2026-12-04')).toBe('2026-12-04 → 2026-12-04')
   })
 })

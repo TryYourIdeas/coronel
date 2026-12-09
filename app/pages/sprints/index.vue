@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { BoardStory, Sprint } from '~~/shared/types'
 import type { PlanningColumn } from '~~/shared/boards'
-import { SPRINT_DURATIONS, deriveEndDate, durationLabel, isValidSprintDate } from '~~/shared/sprints'
+import { SPRINT_DURATIONS, deriveEndDate, durationLabel, isValidSprintDate, sprintDateRange } from '~~/shared/sprints'
 import type { SprintDuration } from '~~/shared/sprints'
 
 const { data: sprints, refresh } = await useFetch<Sprint[]>('/api/sprints')
@@ -126,10 +126,12 @@ function openStory(story: BoardStory) {
       >
         <div class="board-column-header">
           <span v-if="column.kind === 'backlog'" class="badge status--backlog">{{ column.label }}</span>
-          <span v-else class="badge status--todo">
-            {{ column.label }}
-            <template v-if="column.sprint"> · {{ column.sprint.startDate }} → {{ column.sprint.endDate }}</template>
-          </span>
+          <div v-else class="board-column-heading">
+            <span class="badge status--todo">{{ column.label }}</span>
+            <span v-if="column.sprint" class="board-column-dates">
+              {{ sprintDateRange(column.sprint.startDate, column.sprint.endDate) }}
+            </span>
+          </div>
           <span class="muted board-count">{{ column.stories.length }}</span>
         </div>
         <div class="board-column-body">
@@ -181,7 +183,7 @@ function openStory(story: BoardStory) {
         <NuxtLink :to="`/sprints/${sprint.id}`" class="grow column-stack">
           <strong>{{ sprint.goal }}</strong>
           <span class="muted">
-            {{ sprint.startDate }} → {{ sprint.endDate }} · {{ durationLabel(sprint.duration) }}
+            {{ sprintDateRange(sprint.startDate, sprint.endDate) }} · {{ durationLabel(sprint.duration) }}
           </span>
         </NuxtLink>
         <span v-if="sprint.active" class="badge status--in_progress">Active</span>
