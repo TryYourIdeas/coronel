@@ -384,18 +384,31 @@ describe('story sprint assignment', () => {
     return store.createItem('sprints', { goal, startDate: '2099-03-01', duration: 'one_week' })
   }
 
-  it('defaults story sprintId to null and accepts it on create', () => {
+  it('defaults story sprintId to null', () => {
     const plain = store.createItem('stories', { epicId: 'e1', title: 'S' })
     expect(plain.sprintId).toBeNull()
+  })
 
+  it('rejects assigning a story without tasks with 409', () => {
     const sprint = makeSprint('Sprint A')
-    const assigned = store.createItem('stories', { epicId: 'e1', title: 'S2', sprintId: sprint.id })
-    expect(assigned.sprintId).toBe(sprint.id)
+    const story = store.createItem('stories', { epicId: 'e1', title: 'S' })
+
+    expectHttpError(() => store.updateItem('stories', story.id, { sprintId: sprint.id }), 409)
+    expect(store.getItem('stories', story.id)!.sprintId).toBeNull()
+  })
+
+  it('assigns a story once it has at least one task', () => {
+    const sprint = makeSprint('Sprint A')
+    const story = store.createItem('stories', { epicId: 'e1', title: 'S' })
+    store.createItem('tasks', { storyId: story.id, title: 'T' })
+
+    expect(store.updateItem('stories', story.id, { sprintId: sprint.id })!.sprintId).toBe(sprint.id)
   })
 
   it('assigns and unassigns a sprint', () => {
     const sprint = makeSprint('Sprint A')
     const story = store.createItem('stories', { epicId: 'e1', title: 'S' })
+    store.createItem('tasks', { storyId: story.id, title: 'T' })
 
     expect(store.updateItem('stories', story.id, { sprintId: sprint.id })!.sprintId).toBe(sprint.id)
     expect(store.updateItem('stories', story.id, { sprintId: null })!.sprintId).toBeNull()
@@ -404,7 +417,9 @@ describe('story sprint assignment', () => {
   it('rejects moving a story directly to a second sprint with 409', () => {
     const a = makeSprint('Sprint A')
     const b = makeSprint('Sprint B')
-    const story = store.createItem('stories', { epicId: 'e1', title: 'S', sprintId: a.id })
+    const story = store.createItem('stories', { epicId: 'e1', title: 'S' })
+    store.createItem('tasks', { storyId: story.id, title: 'T' })
+    store.updateItem('stories', story.id, { sprintId: a.id })
 
     expectHttpError(() => store.updateItem('stories', story.id, { sprintId: b.id }), 409)
     expect(store.getItem('stories', story.id)!.sprintId).toBe(a.id)
@@ -416,13 +431,16 @@ describe('story sprint assignment', () => {
 
   it('allows a no-op re-assignment of the same sprint', () => {
     const a = makeSprint('Sprint A')
-    const story = store.createItem('stories', { epicId: 'e1', title: 'S', sprintId: a.id })
+    const story = store.createItem('stories', { epicId: 'e1', title: 'S' })
+    store.createItem('tasks', { storyId: story.id, title: 'T' })
+    store.updateItem('stories', story.id, { sprintId: a.id })
     expect(store.updateItem('stories', story.id, { sprintId: a.id })!.sprintId).toBe(a.id)
   })
 
   it('rejects assigning a story to a sprint that ended before today with 409', () => {
     const ended = store.createItem('sprints', { goal: 'Ended', startDate: '2000-03-01', duration: 'one_week' })
     const story = store.createItem('stories', { epicId: 'e1', title: 'S' })
+    store.createItem('tasks', { storyId: story.id, title: 'T' })
 
     expectHttpError(() => store.updateItem('stories', story.id, { sprintId: ended.id }), 409)
     expect(store.getItem('stories', story.id)!.sprintId).toBeNull()
@@ -434,22 +452,26 @@ describe('story sprint assignment', () => {
     const future = makeSprint('Future')
     const s1 = store.createItem('stories', { epicId: 'e1', title: 'S1' })
     const s2 = store.createItem('stories', { epicId: 'e1', title: 'S2' })
+    store.createItem('tasks', { storyId: s1.id, title: 'T1' })
+    store.createItem('tasks', { storyId: s2.id, title: 'T2' })
 
     expect(store.updateItem('stories', s1.id, { sprintId: endingToday.id })!.sprintId).toBe(endingToday.id)
     expect(store.updateItem('stories', s2.id, { sprintId: future.id })!.sprintId).toBe(future.id)
   })
 
-  it('rejects creating a story already assigned to an ended sprint with 409', () => {
-    const ended = store.createItem('sprints', { goal: 'Ended', startDate: '2000-03-01', duration: 'one_week' })
+  it('rejects creating a story that is already in a sprint with 409', () => {
+    const sprint = makeSprint('Sprint A')
     expectHttpError(
-      () => store.createItem('stories', { epicId: 'e1', title: 'S', sprintId: ended.id }),
+      () => store.createItem('stories', { epicId: 'e1', title: 'S', sprintId: sprint.id }),
       409,
     )
   })
 
   it('still allows editing and unassigning a story whose sprint has ended', () => {
     const sprint = makeSprint('Sprint A')
-    const story = store.createItem('stories', { epicId: 'e1', title: 'S', sprintId: sprint.id })
+    const story = store.createItem('stories', { epicId: 'e1', title: 'S' })
+    store.createItem('tasks', { storyId: story.id, title: 'T' })
+    store.updateItem('stories', story.id, { sprintId: sprint.id })
     store.updateItem('sprints', sprint.id, { startDate: '2000-03-01' })
 
     expect(store.updateItem('stories', story.id, { title: 'Renamed' })!.title).toBe('Renamed')
@@ -459,7 +481,9 @@ describe('story sprint assignment', () => {
 
   it('clears story sprintIds when the sprint is deleted', () => {
     const a = makeSprint('Sprint A')
-    const s1 = store.createItem('stories', { epicId: 'e1', title: 'S1', sprintId: a.id })
+    const s1 = store.createItem('stories', { epicId: 'e1', title: 'S1' })
+    store.createItem('tasks', { storyId: s1.id, title: 'T1' })
+    store.updateItem('stories', s1.id, { sprintId: a.id })
     const s2 = store.createItem('stories', { epicId: 'e1', title: 'S2' })
 
     expect(store.deleteItem('sprints', a.id)).toBe(true)

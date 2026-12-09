@@ -67,7 +67,7 @@ Server-rendered/hydrated Vue 3 UI for the product owner.
 | Pages — overview | `pages/index.vue`, `pages/tree.vue` | Product listing/entry; full hierarchy tree navigation (`TreeItem.vue` renders recursively) |
 | Pages — structure | `pages/products/[id].vue`, `pages/applications/[id].vue`, `pages/modules/[id].vue` | Inspect and edit one structural entity and its children |
 | Pages — work | `pages/epics/[id].vue`, `pages/stories/[id].vue`, `pages/tasks/[id].vue`, `pages/boards/[id].vue` | Inspect/edit epics, stories and tasks; task detail page (status, description, comments) linked from the story page; product board view (epics + stories with task done/total counts, sprint filter) showing only sprint-assigned stories — no backlog column |
-| Pages — sprints | `pages/sprints/index.vue`, `pages/sprints/[id].vue` | Sprint list (goal, derived dates, duration, active badge) with create form, activate/deactivate and delete, plus a planning board: backlog column (unassigned `backlog` stories) and one column per sprint still open for work (the active one and any whose end date has not passed), with drag-and-drop assignment; detail page edits the sprint and manages its stories (add unassigned / remove, with adding hidden once the sprint has ended). Shared date/duration helpers in `shared/sprints.ts`, board logic in `shared/boards.ts`; the story page carries a Sprint select that moves a story by unassign-then-assign and omits sprints that have ended unless that is the story's current sprint |
+| Pages — sprints | `pages/sprints/index.vue`, `pages/sprints/[id].vue` | Sprint list (goal, derived dates, duration, active badge) with create form, activate/deactivate and delete, plus a planning board: backlog column (unassigned `backlog` stories) and one column per sprint still open for work (the active one and any whose end date has not passed), with drag-and-drop assignment of stories that have tasks; detail page edits the sprint and manages its stories (add unassigned stories that have tasks / remove, with adding hidden once the sprint has ended). Shared date/duration helpers in `shared/sprints.ts`, board logic in `shared/boards.ts`; the story page carries a Sprint select that moves a story by unassign-then-assign, is disabled for an unassigned story with no tasks, and omits sprints that have ended unless that is the story's current sprint |
 | Pages — traces | `pages/traces/index.vue`, `pages/traces/[id].vue` | Trace review: newest-first list with initial message/agent/status/total tokens; detail page rendering the full ordered message sequence with color-coded kinds (incl. reasoning), per-message usage badges, aggregated totals, and expandable payloads (helpers in `app/utils/traces.ts`) |
 | Pages — agents | `pages/agents/index.vue`, `pages/agents/new.vue`, `pages/agents/[id].vue`, `components/AgentForm.vue` | Agents area: card grid of built-in and AFM agents (avatar, name, version, truncated description with fallback), live case-insensitive search, loading/empty/error-with-retry states, Add/Import/Edit/Export actions; the editor form offers structured fields plus a raw AFM tab with shared client/server validation, dirty-form navigation guard, and save-error recovery that keeps input |
 | Shared components | `StatusBadge.vue`, `StatusSelect.vue`, `CommentsSection.vue`, `StoryBoardCard.vue` | Consistent status display and lifecycle transitions; reusable comment thread (list + add form) embedded in the epic, story and task pages; shared kanban card (epic tag, title, short id, task progress bar) used by the story board and the sprint planning board |
@@ -96,8 +96,9 @@ field allow-lists, required-field validation, status validation, description
 length validation (`shared/validation.ts`, shared with the editors so client and
 server cannot drift), UUID/timestamp assignment, and cascade deletion. Sprint
 invariants live here too: derived `endDate`, single-active rejection (409), the
-story at-most-one-sprint rule (409 on direct moves), and rejection of new
-assignments to sprints whose end date has passed (409). All API handlers and the
+story at-most-one-sprint rule (409 on direct moves), rejection of new
+assignments to sprints whose end date has passed (409), and rejection of
+assignments for stories without tasks (409). All API handlers and the
 AI util go through it.
 
 ### 3.4 AI util (`server/utils/ai.ts` + `server/utils/ai-chat-prompt.ts`)
@@ -192,7 +193,7 @@ rules, loop safety).
 | C9 Hierarchy navigation | `tree.vue` + `TreeItem.vue` |
 | C12 Event-driven autonomous planning | `events.ts` publisher, Mosquitto, `agent/` (loop, MCP client, skills, subagents) |
 | C15 Comments on planning items | `CommentsSection.vue`, task page, generic CRUD for `comments`, store cascade + entityType validation, MCP `read_comments`/`add_comment` |
-| C16 Sprint planning | Sprints pages (incl. planning board with drag-and-drop assignment), generic CRUD for `sprints`, `planning-board.get.ts` + `shared/boards.ts`, store invariants (derived end date, single-active, one-sprint-per-story, ended sprints reject new stories), story page sprint select, board sprint filter |
+| C16 Sprint planning | Sprints pages (incl. planning board with drag-and-drop assignment), generic CRUD for `sprints`, `planning-board.get.ts` + `shared/boards.ts`, store invariants (derived end date, single-active, one-sprint-per-story, ended sprints reject new stories, stories need tasks to be planned), story page sprint select, board sprint filter |
 
 ## 6. Key Design Decisions
 

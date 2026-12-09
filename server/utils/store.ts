@@ -141,6 +141,14 @@ function assertSprintAcceptsStories(sprintId: string) {
   }
 }
 
+function assertStoryHasTasks(storyId: string) {
+  if (load().tasks.some(task => task.storyId === storyId)) return
+  throw createError({
+    statusCode: 409,
+    statusMessage: 'Story has no tasks; add at least one task before assigning it to a sprint',
+  })
+}
+
 export function createItem(collection: Collection, data: Item): Item {
   for (const field of REQUIRED[collection]) {
     const value = data[field]
@@ -155,7 +163,10 @@ export function createItem(collection: Collection, data: Item): Item {
   if (collection === 'stories') {
     if (!Array.isArray(item.documentIds)) item.documentIds = []
     if (item.sprintId === undefined) item.sprintId = null
-    if (item.sprintId) assertSprintAcceptsStories(item.sprintId)
+    if (item.sprintId) {
+      assertSprintAcceptsStories(item.sprintId)
+      assertStoryHasTasks(item.id)
+    }
   }
   if (collection === 'sprints') {
     if (typeof item.active !== 'boolean') item.active = false
@@ -196,6 +207,7 @@ export function updateItem(collection: Collection, id: string, data: Item): Item
     && picked.sprintId !== item.sprintId
   ) {
     assertSprintAcceptsStories(picked.sprintId)
+    assertStoryHasTasks(id)
   }
   const changes: Record<string, { from: any, to: any }> = {}
   for (const [key, value] of Object.entries(picked)) {

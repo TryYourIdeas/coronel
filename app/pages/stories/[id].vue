@@ -55,6 +55,7 @@ const sprintOptions = computed(() =>
     !sprintHasEnded(sprint.endDate, today) || sprint.id === story.value?.sprintId,
   ),
 )
+const hasTasks = computed(() => (tasks.value ?? []).length > 0)
 
 const detailForm = reactive({ title: '', description: '' })
 watchEffect(() => {
@@ -228,12 +229,13 @@ async function removeTask(id: string) {
       </label>
       <label>
         Sprint
-        <select :value="story.sprintId ?? ''" @change="onSprintChange">
+        <select :value="story.sprintId ?? ''" :disabled="!story.sprintId && !hasTasks" @change="onSprintChange">
           <option value="">— Backlog (no sprint) —</option>
           <option v-for="sprint in sprintOptions" :key="sprint.id" :value="sprint.id">
             {{ sprint.goal }} ({{ sprint.startDate }} → {{ sprint.endDate }}){{ sprint.active ? ' · active' : '' }}{{ sprintHasEnded(sprint.endDate, today) ? ' · ended' : '' }}
           </option>
         </select>
+        <span v-if="!story.sprintId && !hasTasks" class="muted">Add at least one task before planning this story in a sprint.</span>
       </label>
     </div>
     <p v-if="sprintError" class="error-message" role="alert">{{ sprintError }}</p>
