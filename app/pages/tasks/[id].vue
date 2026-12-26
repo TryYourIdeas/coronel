@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Application, AppModule, ComponentRecord, Epic, Product, Story, Task } from '~~/shared/types'
+import { INVALID_TASK_APPLICATION_MESSAGE, taskAssociationState } from '~~/shared/task-associations'
 
 const taskId = useRoute().params.id as string
 
@@ -20,19 +21,29 @@ const { data: product } = await useAsyncData(
   { watch: [epic] },
 )
 
-const { data: applications } = await useFetch<Application[]>('/api/applications')
+const { data: applications } = await useAsyncData(
+  `task-applications-${taskId}`,
+  () => (product.value ? $fetch<Application[]>('/api/applications', { query: { productId: product.value.id } }) : null),
+  { watch: [product] },
+)
 const association = reactive({ applicationId: '', moduleId: '', componentId: '' })
 const modules = ref<AppModule[]>([])
 const components = ref<ComponentRecord[]>([])
 const associationError = ref('')
 
-watchEffect(() => {
-  if (task.value) {
-    association.applicationId = task.value.applicationId ?? ''
-    association.moduleId = task.value.moduleId ?? ''
-    association.componentId = task.value.componentId ?? ''
+watch([task, applications], ([currentTask, productApplications]) => {
+  if (!currentTask) return
+  const state = taskAssociationState(currentTask, productApplications)
+  association.applicationId = state.applicationId
+  association.moduleId = state.moduleId
+  association.componentId = state.componentId
+  if (state.invalidApplication) {
+    associationError.value = INVALID_TASK_APPLICATION_MESSAGE
   }
-})
+  else if (associationError.value === INVALID_TASK_APPLICATION_MESSAGE) {
+    associationError.value = ''
+  }
+}, { immediate: true })
 
 watch(() => association.applicationId, async (applicationId) => {
   modules.value = applicationId
@@ -49,6 +60,7 @@ watch(() => association.moduleId, async (moduleId) => {
 function onApplicationChange() {
   association.moduleId = ''
   association.componentId = ''
+  associationError.value = ''
 }
 
 function onModuleChange() {
@@ -109,10 +121,18 @@ const applicationRecord = computed(() =>
     <p v-if="task.description" class="muted">{{ task.description }}</p>
 
     <h2>Affected application</h2>
+    <p v-if="product && applications && applications.length === 0" class="muted">
+      This product has no applications yet.
+      <NuxtLink :to="`/products/${product.id}`">Add an application</NuxtLink> before assigning this task.
+    </p>
     <form class="card form-grid" @submit.prevent="saveAssociation">
       <label>
         Application (required)
-        <select v-model="association.applicationId" @change="onApplicationChange">
+        <select
+          v-model="association.applicationId"
+          :disabled="!!product && !!applications && applications.length === 0"
+          @change="onApplicationChange"
+        >
           <option value="" disabled>
             Select an application
           </option>
@@ -155,6 +175,10 @@ const applicationRecord = computed(() =>
           <NuxtLink :to="`/applications/${applicationRecord.id}`">Add one</NuxtLink> before starting work.
         </p>
       </template>
+      <p v-else class="muted">
+        The task's current application is not part of this product.
+        Save an application from this product to see its repository.
+      </p>
     </div>
 
     <h2>Comments</h2>
