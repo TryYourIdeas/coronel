@@ -21,7 +21,7 @@ RUN npm run build
 FROM node:26-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
-    NITRO_HOST=0.0.0.0 \
+    NITRO_HOST=:: \
     PORT=5000
 COPY --from=build /app/.output ./.output
 # AFM subagent definitions are served to the Agents area UI by /api/agents.

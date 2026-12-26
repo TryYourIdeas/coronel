@@ -13,7 +13,7 @@ Docker compose file passes them into the container automatically via
 | `ANTHROPIC_MODEL` | Nitro server | `claude-sonnet-4-20250514` | Model used by the AI chat. |
 | `DATABASE_URL` | Nitro server, migration/import scripts | — (required) | PostgreSQL connection for planning data and agent traces. `.env` is authoritative; compose passes it through. The bundled `postgres` service is used only when this URL points at it. |
 | `PLANNER_BASE_URL` | MCP server, agent | `http://localhost:5000` | Base URL of the planner app. Set by compose for the agent (`http://planner:5000`). |
-| `PORT` / `NITRO_HOST` | Nitro server | `5000` / `0.0.0.0` in the image | Listen port/interface inside the container; change only together with the compose port mapping. |
+| `PORT` / `NITRO_HOST` | Nitro server | `5000` / `::` in the image (IPv4 and IPv6) | Listen port/interface inside the container; change only together with the compose port mapping. |
 | `MQTT_URL` | Nitro server (publisher), agent (subscriber) | `mqtt://localhost:1883` | Mosquitto broker URL. Compose sets `mqtt://mosquitto:1883` for both. |
 | `MAX_TOOL_STEPS` | agent | `12` | Cap on Anthropic tool-loop iterations per event run. |
 | `MCP_SERVER_PATH` | agent | `<repo>/mcp/server.ts` | Path of the MCP server the agent spawns as a stdio child. |
