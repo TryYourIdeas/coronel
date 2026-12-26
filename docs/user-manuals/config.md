@@ -30,6 +30,10 @@ The planner runs as the `planner` service in `docker-compose.yml`:
 - **Port**: published `5000:5000`. Set
   `PLANNER_BASE_URL` to `http://localhost:5000` in each host MCP client
   configuration.
+- **Network**: the Compose network has IPv6 enabled. The containers can then
+  connect to a database server that answers only on IPv6. Your machine must
+  have IPv6 access to that server. If you change this setting, run
+  `docker compose down` before you start the services again.
 - **Data**: planning data and agent traces live in PostgreSQL at
   `DATABASE_URL`. A one-shot `migrate` service applies Drizzle migrations
   before the planner starts. The bundled `postgres` service is optional; it

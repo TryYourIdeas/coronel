@@ -1,0 +1,10 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+
+const compose = readFileSync(new URL('../docker-compose.yml', import.meta.url), 'utf8')
+
+describe('compose network', () => {
+  it('enables IPv6 on the default network, for a database that only answers on IPv6', () => {
+    expect(compose).toMatch(/^networks:\n {2}default:\n {4}enable_ipv6: true$/m)
+  })
+})
