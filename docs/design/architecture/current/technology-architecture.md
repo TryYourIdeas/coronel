@@ -47,35 +47,34 @@ server on the host:
 | Process | Started by | Listens on | Lifecycle |
 | --- | --- | --- | --- |
 | Migration job, container `coronel-planner-migrate-1` | `docker compose up` (one-shot) | none | `npm run db:migrate`; applies Drizzle migrations and exits; the planner waits for success |
-| Nuxt app (frontend + Nitro API), container `coronel-planner-planner-1` | `docker compose up -d` (production image: compiled `.output` server, uid 1000) — or `docker compose --profile dev up planner-dev` / host `npm run dev` for development | HTTP port **3100**, published from the container (port pinned in `nuxt.config.ts` and in the image env) | `restart: unless-stopped`; must be running for any data access |
-| MCP server | The MCP client (stdio), or `npm run mcp` for manual runs — on the **host**, not containerized | stdio (no port) | Spawned per client session; proxies HTTP to `PLANNER_BASE_URL` (port 3100) |
+| Nuxt app (frontend + Nitro API), container `coronel-planner-planner-1` | `docker compose up -d` (production image: compiled `.output` server, uid 1000) — or `docker compose --profile dev up planner-dev` / host `npm run dev` for development | HTTP port **5000**, published from the container (port pinned in `nuxt.config.ts` and in the image env) | `restart: unless-stopped`; must be running for any data access |
+| MCP server | The MCP client (stdio), or `npm run mcp` for manual runs — on the **host**, not containerized | stdio (no port) | Spawned per client session; proxies HTTP to `PLANNER_BASE_URL` (port 5000) |
 | Mosquitto broker, container `mosquitto` | `docker compose up -d` | 1883 internal; published on host `127.0.0.1:1884` (host's own systemd mosquitto occupies 1883) | `restart: unless-stopped`; persistence in the `mosquitto-data` volume |
 | Event agent, container `planner-agent` | `docker compose up -d` (`agent/Dockerfile`) | none (MQTT + stdio child only) | `restart: unless-stopped`; `node agent/index.ts` on Node 26 native TS; `./agent/agents` bind-mounted read-only and rescanned per event, so runtime agent edits apply without restart |
 | PostgreSQL, container `postgres` | `docker compose up -d` | 5432 internal only (not published) | Shared planning + trace store when `DATABASE_URL` points at it; `restart: unless-stopped`; data in the `postgres-data` volume |
 
 ```
-MCP client ──stdio──► mcp/server.ts (host) ──HTTP :3100──► planner container ──► DATABASE_URL (PostgreSQL)
-Browser ─────────────HTTP :3100───────────────────────────────▲
+MCP client ──stdio──► mcp/server.ts (host) ──HTTP :5000──► planner container ──► DATABASE_URL (PostgreSQL)
+Browser ─────────────HTTP :5000───────────────────────────────▲
                                        Anthropic API (outbound HTTPS) ──┘ (server-side)
 ```
 
 Planning data and traces are stored in PostgreSQL at `DATABASE_URL`; `.env`
 is authoritative and compose passes it through. A one-shot `migrate` service
 applies the Drizzle migrations before the planner starts. The production and
-dev compose services both claim port 3100, so only one instance runs at a
+dev compose services both claim port 5000, so only one instance runs at a
 time. Anthropic credentials come from the repo `.env` via compose `env_file`.
 
-The dev port is pinned to 3100 because the MCP client configuration hard-codes
-it and port 3000 is occupied by another application on the host. If the port
-changes, `PLANNER_BASE_URL` in every MCP client config must change with it.
-## 5. Environment Configuration
+The app port is 5000. All host ports of this project must be in the range
+5000-5500. The MCP server and the event agent use port 5000 as their default.
+If you change the port, change the client configurations also.
 
 | Variable | Process | Default | Purpose |
 | --- | --- | --- | --- |
 | `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` | Nuxt server | — (unset) | Enables the AI chat; unset returns HTTP 503 with setup instructions |
 | `ANTHROPIC_BASE_URL` | Nuxt server | provider default | Proxy/gateway for Anthropic-compatible endpoints |
 | `ANTHROPIC_MODEL` | Nuxt server | `claude-sonnet-4-20250514` | Model used by the AI chat tool loop |
-| `PLANNER_BASE_URL` | MCP server, event agent | `http://localhost:3000` | Base URL of the Nuxt app; **must** be set to `http://localhost:3100` in this environment since the default does not match the pinned dev port. Compose sets `http://planner:3100` for the agent |
+| `PLANNER_BASE_URL` | MCP server, event agent | `http://localhost:5000` | Base URL of the Nuxt app. Compose sets `http://planner:5000` for the agent |
 | `MQTT_URL` | Nuxt server (publisher), event agent (subscriber) | `mqtt://localhost:1883` | Mosquitto broker URL; compose sets `mqtt://mosquitto:1883` |
 | `DATABASE_URL` | Nuxt server, migration/import scripts | — (required) | PostgreSQL connection for planning data and traces; `.env` is authoritative and compose passes it through |
 | `MAX_TOOL_STEPS` | Event agent | `12` | Anthropic tool-loop iteration cap per event run |
@@ -88,7 +87,7 @@ Client-side MCP registration (per `README.md`):
     "coronel-planner": {
       "command": "node",
       "args": ["/absolute/path/to/coronel-planner/mcp/server.ts"],
-      "env": { "PLANNER_BASE_URL": "http://localhost:3100" }
+      "env": { "PLANNER_BASE_URL": "http://localhost:5000" }
     }
   }
 }
@@ -103,7 +102,7 @@ Client-side MCP registration (per `README.md`):
 | Type sharing | `shared/types.ts` compiles into both frontend and server; the MCP server defines its own contracts instead |
 | Tests | vitest 5.1.2 (exact pin), `npm test` / `npm run test:watch`; the store schemas run against in-process PGlite with the real migrations, alongside schema/cascade, importer, event, and agent suites. AGENTS.md mandates unit tests for all components and TDD |
 | CI/CD | None yet |
-| Production deployment | Docker Compose: the `planner` service (compiled `.output` under `node`, uid 1000, port 3100, `restart: unless-stopped`) is the live instance; host dev servers and the `planner-dev` profile service are for development only |
+| Production deployment | Docker Compose: the `planner` service (compiled `.output` under `node`, uid 1000, port 5000, `restart: unless-stopped`) is the live instance; host dev servers and the `planner-dev` profile service are for development only |
 
 ## 7. Security Technology Posture
 
@@ -125,11 +124,11 @@ mandatory prerequisites.
 
 | Constraint/Issue | Impact | Mitigation today |
 | --- | --- | --- |
-| Nuxt dev-server lock and port squatters on the host | A stale process can hold port 3100 or the lock file | Kill the stale process before restarting; port pinned in config |
+| Nuxt dev-server lock and port squatters on the host | A stale process can hold port 5000 or the lock file | Kill the stale process before restarting; port pinned in config |
 | Migrations are explicit | A missing schema returns 503 until migrations run | Compose gates the planner on the one-shot `migrate` service; host runs use `npm run db:migrate` |
 | Backups/import are operational tasks | No scheduled backup | `pg_dump`/`pg_restore` and `npm run db:import` are documented in the config manual |
 | MCP server requires the app to be running | Tool calls fail otherwise | Actionable error message telling the user to start the app |
-| `PLANNER_BASE_URL` default (3000) ≠ pinned dev port (3100) | Silent connection failure if env var omitted | Documented in README; must be set in client config |
+| `PLANNER_BASE_URL` set to an old port | The client cannot connect to the app | Set it to `http://localhost:5000` or remove it |
 
 ## 9. Gaps and Evolution Candidates
 

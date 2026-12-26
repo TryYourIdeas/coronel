@@ -4,7 +4,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { registerCommentTools } from './comments.ts'
 
-const BASE_URL = process.env.PLANNER_BASE_URL ?? 'http://localhost:3000'
+const BASE_URL = process.env.PLANNER_BASE_URL ?? 'http://localhost:5000'
 
 const STATUSES = ['backlog', 'todo', 'in_progress', 'finished', 'done', 'cancelled'] as const
 const statusSchema = z.enum(STATUSES)

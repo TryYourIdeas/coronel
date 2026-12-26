@@ -22,7 +22,7 @@ bun install
 
 ## Development Server
 
-Start the development server on `http://localhost:3100`:
+Start the development server on `http://localhost:5000`:
 
 ```bash
 # npm
@@ -58,13 +58,13 @@ unless `--force` is passed. `data/db.json` is no longer read at runtime.
 The planner runs in Docker as the live instance:
 
 ```bash
-docker compose up -d --build   # production image, serves http://localhost:3100
+docker compose up -d --build   # production image, serves http://localhost:5000
 docker compose logs -f planner
 docker compose down
 ```
 
 - The production image (`Dockerfile`, `runtime` target) runs the compiled
-  `.output` server as uid 1000 on port 3100 with `restart: unless-stopped`.
+  `.output` server as uid 1000 on port 5000 with `restart: unless-stopped`.
 - Planning data and agent traces live in PostgreSQL at `DATABASE_URL` from
   `.env`. A one-shot `migrate` compose service applies Drizzle migrations
   before the planner starts; the bundled `postgres` service is optional and
@@ -73,7 +73,7 @@ docker compose down
   `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`) are passed into the container via
   `env_file`.
 - For hot-reload development in a container, stop the production service
-  first (both claim port 3100 and the same data file — never run them
+  first (both claim port 5000 and the same data file — never run them
   together), then:
 
   ```bash
@@ -249,12 +249,12 @@ Client configuration:
     "coronel-planner": {
       "command": "node",
       "args": ["/absolute/path/to/coronel-planner/mcp/server.ts"],
-      "env": { "PLANNER_BASE_URL": "http://localhost:3100" }
+      "env": { "PLANNER_BASE_URL": "http://localhost:5000" }
     }
   }
 }
 ```
 
-The dev server port is pinned to 3100 in `nuxt.config.ts` so the above stays
-valid. `PLANNER_BASE_URL` defaults to `http://localhost:3000`, so keep the two
-in sync if you change the port. Run the server by hand with `npm run mcp`.
+The dev server port is 5000 (set in `nuxt.config.ts`). `PLANNER_BASE_URL` uses
+`http://localhost:5000` as its default. If you change the port, change
+`PLANNER_BASE_URL` also. Run the server by hand with `npm run mcp`.

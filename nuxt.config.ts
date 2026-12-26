@@ -4,8 +4,8 @@ export default defineNuxtConfig({
   devtools: { enabled: true },
   css: ['~/assets/css/main.css'],
   // Pinned because the MCP client config hard-codes this port, and Nuxt would
-  // otherwise drift to whatever is free (3000 is taken by another app here).
-  devServer: { port: 3100 },
+  // otherwise drift to whatever is free. Ports must be in 5000-5500 (CLAUDE.md).
+  devServer: { port: 5000 },
   app: {
     head: {
       title: 'Coronel Planner',
