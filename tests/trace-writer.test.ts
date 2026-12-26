@@ -32,13 +32,13 @@ afterEach(() => {
 describe('createHttpTraceSink', () => {
   it('creates the trace with the initial message and the agent source header', async () => {
     responses.push({ ok: true, status: 200, body: { id: 'trace-1' } })
-    const sink = createHttpTraceSink('http://planner:3100')
+    const sink = createHttpTraceSink('http://planner:5000')
 
     sink.create('event-agent', 'main', 'the event happened')
     await sink.flush()
 
     expect(requests).toHaveLength(1)
-    expect(requests[0].url).toBe('http://planner:3100/api/traces')
+    expect(requests[0].url).toBe('http://planner:5000/api/traces')
     expect(requests[0].init.method).toBe('POST')
     expect(requests[0].init.headers['x-planner-source']).toBe('agent')
     expect(JSON.parse(requests[0].init.body)).toEqual({
@@ -50,7 +50,7 @@ describe('createHttpTraceSink', () => {
 
   it('appends messages in call order against the created trace id, then finishes', async () => {
     responses.push({ ok: true, status: 200, body: { id: 'trace-1' } })
-    const sink = createHttpTraceSink('http://planner:3100')
+    const sink = createHttpTraceSink('http://planner:5000')
 
     sink.create('event-agent', 'main', 'first')
     sink.append('agent', 'assistant', 'thinking out loud')
@@ -77,7 +77,7 @@ describe('createHttpTraceSink', () => {
 
   it('goes silent without throwing when trace creation fails', async () => {
     responses.push(new Error('connect ECONNREFUSED'))
-    const sink = createHttpTraceSink('http://planner:3100')
+    const sink = createHttpTraceSink('http://planner:5000')
 
     sink.create('event-agent', 'main', 'first')
     sink.append('agent', 'assistant', 'ignored')
@@ -94,7 +94,7 @@ describe('createHttpTraceSink', () => {
       { ok: false, status: 500 },
       { ok: true, status: 200 },
     )
-    const sink = createHttpTraceSink('http://planner:3100')
+    const sink = createHttpTraceSink('http://planner:5000')
 
     sink.create('event-agent', 'main', 'first')
     sink.append('agent', 'assistant', 'this one fails to persist')
@@ -106,7 +106,7 @@ describe('createHttpTraceSink', () => {
   })
 
   it('does nothing before create is called', async () => {
-    const sink = createHttpTraceSink('http://planner:3100')
+    const sink = createHttpTraceSink('http://planner:5000')
     sink.append('agent', 'assistant', 'orphan')
     sink.finish('finished')
     await sink.flush()
@@ -115,7 +115,7 @@ describe('createHttpTraceSink', () => {
 
   it('passes per-message usage and run totals through to the API', async () => {
     responses.push({ ok: true, status: 200, body: { id: 'trace-1' } })
-    const sink = createHttpTraceSink('http://planner:3100')
+    const sink = createHttpTraceSink('http://planner:5000')
 
     sink.create('event-agent', 'main', 'first')
     sink.append('tool_call', 'assistant', 'mcp__get_story', { input: {} }, { input_tokens: 10, output_tokens: 5, total_tokens: 15 })

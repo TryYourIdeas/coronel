@@ -14,7 +14,7 @@ export const config = {
   baseURL: process.env.ANTHROPIC_BASE_URL || undefined,
   model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-20250514',
   mqttUrl: process.env.MQTT_URL || 'mqtt://localhost:1883',
-  plannerBaseUrl: process.env.PLANNER_BASE_URL || 'http://localhost:3100',
+  plannerBaseUrl: process.env.PLANNER_BASE_URL || 'http://localhost:5000',
   maxToolSteps: Number(process.env.MAX_TOOL_STEPS || 12),
   mcpServerPath: process.env.MCP_SERVER_PATH || fileURLToPath(new URL('../mcp/server.ts', import.meta.url)),
   skillsDir: process.env.SKILLS_DIR || fileURLToPath(new URL('./skills', import.meta.url)),

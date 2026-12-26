@@ -12,8 +12,8 @@ Docker compose file passes them into the container automatically via
 | `ANTHROPIC_BASE_URL` | Nitro server | provider default | Custom Anthropic-compatible endpoint (proxy/gateway). |
 | `ANTHROPIC_MODEL` | Nitro server | `claude-sonnet-4-20250514` | Model used by the AI chat. |
 | `DATABASE_URL` | Nitro server, migration/import scripts | — (required) | PostgreSQL connection for planning data and agent traces. `.env` is authoritative; compose passes it through. The bundled `postgres` service is used only when this URL points at it. |
-| `PLANNER_BASE_URL` | MCP server, agent | `http://localhost:3000` | Base URL of the planner app. **Must be set to `http://localhost:3100`** in this environment (the app's port is pinned to 3100). Set by compose for the agent (`http://planner:3100`). |
-| `PORT` / `NITRO_HOST` | Nitro server | `3100` / `0.0.0.0` in the image | Listen port/interface inside the container; change only together with the compose port mapping. |
+| `PLANNER_BASE_URL` | MCP server, agent | `http://localhost:5000` | Base URL of the planner app. Set by compose for the agent (`http://planner:5000`). |
+| `PORT` / `NITRO_HOST` | Nitro server | `5000` / `0.0.0.0` in the image | Listen port/interface inside the container; change only together with the compose port mapping. |
 | `MQTT_URL` | Nitro server (publisher), agent (subscriber) | `mqtt://localhost:1883` | Mosquitto broker URL. Compose sets `mqtt://mosquitto:1883` for both. |
 | `MAX_TOOL_STEPS` | agent | `12` | Cap on Anthropic tool-loop iterations per event run. |
 | `MCP_SERVER_PATH` | agent | `<repo>/mcp/server.ts` | Path of the MCP server the agent spawns as a stdio child. |
@@ -27,16 +27,16 @@ The planner runs as the `planner` service in `docker-compose.yml`:
 - **Image**: multi-stage `Dockerfile`; the `runtime` target runs the compiled
   `.output` server as uid 1000 (matching the host user, so writes keep host
   ownership).
-- **Port**: published `3100:3100`. The host MCP client config
-  (`.qwen/settings.local.json`) points at `http://localhost:3100` and needs no
-  changes.
+- **Port**: published `5000:5000`. Set
+  `PLANNER_BASE_URL` to `http://localhost:5000` in each host MCP client
+  configuration.
 - **Data**: planning data and agent traces live in PostgreSQL at
   `DATABASE_URL`. A one-shot `migrate` service applies Drizzle migrations
   before the planner starts. The bundled `postgres` service is optional; it
   is used when `DATABASE_URL` points at `postgres:5432`.
 - **Restart policy**: `unless-stopped` — the container is the live instance
   and comes back after reboots. Do not also run `npm run dev` on the host:
-  both claim port 3100.
+  both claim port 5000.
 
 ### Common operations
 
@@ -59,9 +59,9 @@ docker compose --profile dev up planner-dev   # hot-reload dev container
 3. Import an existing `data/db.json` into an empty database:
    `npm run db:import -- --file data/db.json` (use `--dry-run` first).
 4. `docker compose up -d --build`
-5. Open `http://localhost:3100`.
+5. Open `http://localhost:5000`.
 6. For MCP clients, use the registration snippet from the README; it spawns
-   `node mcp/server.ts` on the host with `PLANNER_BASE_URL=http://localhost:3100`.
+   `node mcp/server.ts` on the host with `PLANNER_BASE_URL=http://localhost:5000`.
 
 ### Backing up and restoring the plan data
 

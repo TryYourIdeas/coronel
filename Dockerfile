@@ -22,10 +22,10 @@ FROM node:26-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     NITRO_HOST=0.0.0.0 \
-    PORT=3100
+    PORT=5000
 COPY --from=build /app/.output ./.output
 # AFM subagent definitions are served to the Agents area UI by /api/agents.
 COPY agent/agents ./agent/agents
 USER node
-EXPOSE 3100
+EXPOSE 5000
 CMD ["node", ".output/server/index.mjs"]

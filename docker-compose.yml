@@ -18,7 +18,7 @@ services:
       target: runtime
     image: coronel-planner
     ports:
-      - "3100:3100"
+      - "5000:5000"
     env_file: .env
     environment:
       MQTT_URL: mqtt://mosquitto:1883
@@ -67,7 +67,7 @@ services:
     env_file: .env
     environment:
       MQTT_URL: mqtt://mosquitto:1883
-      PLANNER_BASE_URL: http://planner:3100
+      PLANNER_BASE_URL: http://planner:5000
     volumes:
       - ./agent/agents:/app/agent/agents:ro
     depends_on:
@@ -76,7 +76,7 @@ services:
     restart: unless-stopped
 
   # Never run planner and planner-dev at the same time: they share host port
-  # 3100. Both use the database named by .env DATABASE_URL.
+  # 5000. Both use the database named by .env DATABASE_URL.
   planner-dev:
     profiles: ["dev"]
     build:
@@ -86,7 +86,7 @@ services:
     command: npm run dev
     user: "1000:1000"
     ports:
-      - "3100:3100"
+      - "5000:5000"
     env_file: .env
     environment:
       MQTT_URL: mqtt://mosquitto:1883

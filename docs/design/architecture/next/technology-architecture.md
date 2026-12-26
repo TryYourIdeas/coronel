@@ -29,7 +29,7 @@ current document is already fixed (declared, exact-pinned at 4.6.7).
 | T2 | CI pipeline running `npm test` and build on change | Same as T1 |
 | T3 | Backup automation and restore procedure (operational) | B6 / D4 |
 | T4 | Single-instance guard (lock file) | D4 — prevents the two-server lost-update failure mode |
-| T5 | Defined production run mode — **realized via Docker** (multi-stage `Dockerfile` + `docker-compose.yml`, `restart: unless-stopped`, uid 1000, port 3100, `./data` bind mount); supersedes the systemd plan below | Ends the "long-lived dev instance" pattern; needed for stable port/URL contracts with MCP clients |
+| T5 | Defined production run mode — **realized via Docker** (multi-stage `Dockerfile` + `docker-compose.yml`, `restart: unless-stopped`, uid 1000, port 5000, `./data` bind mount); supersedes the systemd plan below | Ends the "long-lived dev instance" pattern; needed for stable port/URL contracts with MCP clients |
 | T6 | Migration-safe startup | D3 — schema migrations must run (and back up) before serving |
 
 ## 2. Testing and CI (T1, T2)
@@ -75,7 +75,7 @@ Delivered as a multi-stage `Dockerfile` plus `docker-compose.yml` (see
 | --- | --- |
 | Build | `build` stage: `npm ci` + `nuxt build` → `.output`; `runtime` stage ships only the compiled output on `node:26-slim` |
 | Run | `planner` compose service: `node .output/server/index.mjs` as uid 1000, `restart: unless-stopped` |
-| Port | 3100 in image env and compose mapping, keeping MCP client configs valid |
+| Port | 5000 in image env and compose mapping, keeping MCP client configs valid |
 | Environment | `.env` via compose `env_file`; `DATA_FILE=/data/db.json` |
 | Data | `./data` bind-mounted to `/data`; the plan file stays the host's `data/db.json` with host ownership preserved |
 | MCP clients | Unchanged: host-run `mcp/server.ts` reaches the container through the published port |
@@ -102,7 +102,7 @@ load handling; mandatory prerequisites if ever exposed beyond localhost.
 | --- | --- | --- |
 | 1 | ~~T1 (store tests against current behavior)~~ — **done** for store/events/skills (vitest, `tests/`); API smoke + MCP contract tests remain | Suite green against today's store; real data untouched by tests (temp `DATA_FILE`) |
 | 2 | T3, T4, T6 (backup, lock, migration startup) — ships with data changes D3/D4 | Kill-and-restart, restore-from-snapshot, and double-start scenarios all pass in the suite |
-| 3 | ~~T5 (production run mode)~~ — **done**: realized via Docker (see §4) | Container is the live instance on 3100; MCP client works unchanged against it |
+| 3 | ~~T5 (production run mode)~~ — **done**: realized via Docker (see §4) | Container is the live instance on 5000; MCP client works unchanged against it |
 | 4 | T2 (CI) once a host exists | Pipeline runs tests + build on every change |
 
 Testing infrastructure (T1) deliberately comes first: every later phase
