@@ -97,6 +97,11 @@ services:
       migrate:
         condition: service_completed_successfully
 
+# IPv6 lets the containers reach a database host that only answers on IPv6.
+networks:
+  default:
+    enable_ipv6: true
+
 volumes:
   mosquitto-data:
   postgres-data:
