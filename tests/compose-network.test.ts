@@ -8,3 +8,11 @@ describe('compose network', () => {
     expect(compose).toMatch(/^networks:\n {2}default:\n {4}enable_ipv6: true$/m)
   })
 })
+
+describe('planner image', () => {
+  // With IPv6 on the network, Docker forwards [::1] to the container over IPv6.
+  it('listens on IPv4 and IPv6', () => {
+    const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8')
+    expect(dockerfile).toMatch(/\bNITRO_HOST=::(\s|$)/)
+  })
+})
