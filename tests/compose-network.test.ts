@@ -16,3 +16,9 @@ describe('planner image', () => {
     expect(dockerfile).toMatch(/\bNITRO_HOST=::(\s|$)/)
   })
 })
+
+describe('database', () => {
+  it('is external: Compose has no bundled postgres service or volume', () => {
+    expect(compose).not.toMatch(/^ *postgres(-data)?:/m)
+  })
+})

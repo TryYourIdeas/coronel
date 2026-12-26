@@ -67,8 +67,7 @@ docker compose down
   `.output` server as uid 1000 on port 5000 with `restart: unless-stopped`.
 - Planning data and agent traces live in PostgreSQL at `DATABASE_URL` from
   `.env`. A one-shot `migrate` compose service applies Drizzle migrations
-  before the planner starts; the bundled `postgres` service is optional and
-  is used only when `DATABASE_URL` points at it.
+  before the planner starts. Compose does not supply a database server.
 - Variables from `.env` (`DATABASE_URL`, `ANTHROPIC_API_KEY`,
   `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`) are passed into the container via
   `env_file`.

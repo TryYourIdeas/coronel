@@ -11,7 +11,7 @@ Docker compose file passes them into the container automatically via
 | `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`) | Nitro server | — (unset) | Enables the AI chat panel. Unset, the chat endpoint returns 503 with setup instructions. |
 | `ANTHROPIC_BASE_URL` | Nitro server | provider default | Custom Anthropic-compatible endpoint (proxy/gateway). |
 | `ANTHROPIC_MODEL` | Nitro server | `claude-sonnet-4-20250514` | Model used by the AI chat. |
-| `DATABASE_URL` | Nitro server, migration/import scripts | — (required) | PostgreSQL connection for planning data and agent traces. `.env` is authoritative; compose passes it through. The bundled `postgres` service is used only when this URL points at it. |
+| `DATABASE_URL` | Nitro server, migration/import scripts | — (required) | PostgreSQL connection for planning data and agent traces. `.env` is authoritative; compose passes it through. Compose does not supply a database server. |
 | `PLANNER_BASE_URL` | MCP server, agent | `http://localhost:5000` | Base URL of the planner app. Set by compose for the agent (`http://planner:5000`). |
 | `PORT` / `NITRO_HOST` | Nitro server | `5000` / `::` in the image (IPv4 and IPv6) | Listen port/interface inside the container; change only together with the compose port mapping. |
 | `MQTT_URL` | Nitro server (publisher), agent (subscriber) | `mqtt://localhost:1883` | Mosquitto broker URL. Compose sets `mqtt://mosquitto:1883` for both. |
@@ -36,8 +36,7 @@ The planner runs as the `planner` service in `docker-compose.yml`:
   `docker compose down` before you start the services again.
 - **Data**: planning data and agent traces live in PostgreSQL at
   `DATABASE_URL`. A one-shot `migrate` service applies Drizzle migrations
-  before the planner starts. The bundled `postgres` service is optional; it
-  is used when `DATABASE_URL` points at `postgres:5432`.
+  before the planner starts. Compose does not supply a database server.
 - **Restart policy**: `unless-stopped` — the container is the live instance
   and comes back after reboots. Do not also run `npm run dev` on the host:
   both claim port 5000.

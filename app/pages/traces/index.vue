@@ -18,7 +18,7 @@ const { data: traces, error, refresh } = await useFetch<TraceRow[]>('/api/traces
     </p>
 
     <p v-if="error" class="trace-error card">
-      Trace storage is unavailable. Is the postgres service running?
+      Trace storage is unavailable. Is the database in DATABASE_URL reachable?
     </p>
 
     <ul v-else-if="traces?.length" class="item-list">
