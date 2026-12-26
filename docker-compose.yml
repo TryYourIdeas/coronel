@@ -1,15 +1,12 @@
 services:
-  # One-shot schema migration. `.env` is the single source for DATABASE_URL;
-  # the bundled postgres service is only used when that URL points at it.
+  # One-shot schema migration of the external database. `.env` is the single
+  # source for DATABASE_URL.
   migrate:
     build:
       context: .
       target: migrate
     image: coronel-planner-migrate
     env_file: .env
-    depends_on:
-      postgres:
-        condition: service_healthy
     restart: "no"
 
   planner:
@@ -31,21 +28,6 @@ services:
         condition: service_started
       migrate:
         condition: service_completed_successfully
-    restart: unless-stopped
-
-  postgres:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: planner
-      POSTGRES_USER: planner
-      POSTGRES_PASSWORD: planner-local
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U planner -d planner"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
     restart: unless-stopped
 
   mosquitto:
@@ -104,4 +86,3 @@ networks:
 
 volumes:
   mosquitto-data:
-  postgres-data:

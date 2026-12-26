@@ -16,7 +16,7 @@ responsibilities and interfaces are covered in
 
 | Principle | Rationale |
 | --- | --- |
-| Local-first, one owner | The tool serves one owner. PostgreSQL is required for planning data and traces; the rest of the stack stays local and containerized. |
+| Local-first, one owner | The tool serves one owner. PostgreSQL is required for planning data and traces; the database server is external, and the rest of the stack stays local and containerized. |
 | One framework end to end | Nuxt provides both the Vue frontend and the Nitro API server in a single codebase and process. |
 | Native TypeScript execution | Node runs `.ts` files directly (type stripping), so the MCP server needs no build step or loader. |
 | Pinned integration points | Ports and URLs that external configs hard-code are pinned in source, not left to defaults. |
@@ -51,7 +51,7 @@ server on the host:
 | MCP server | The MCP client (stdio), or `npm run mcp` for manual runs — on the **host**, not containerized | stdio (no port) | Spawned per client session; proxies HTTP to `PLANNER_BASE_URL` (port 5000) |
 | Mosquitto broker, container `mosquitto` | `docker compose up -d` | 1883 internal; published on host `127.0.0.1:1884` (host's own systemd mosquitto occupies 1883) | `restart: unless-stopped`; persistence in the `mosquitto-data` volume |
 | Event agent, container `planner-agent` | `docker compose up -d` (`agent/Dockerfile`) | none (MQTT + stdio child only) | `restart: unless-stopped`; `node agent/index.ts` on Node 26 native TS; `./agent/agents` bind-mounted read-only and rescanned per event, so runtime agent edits apply without restart |
-| PostgreSQL, container `postgres` | `docker compose up -d` | 5432 internal only (not published) | Shared planning + trace store when `DATABASE_URL` points at it; `restart: unless-stopped`; data in the `postgres-data` volume |
+| PostgreSQL, external server | Operated separately from this project | The server and port in `DATABASE_URL` | Shared planning and trace store |
 
 ```
 MCP client ──stdio──► mcp/server.ts (host) ──HTTP :5000──► planner container ──► DATABASE_URL (PostgreSQL)
